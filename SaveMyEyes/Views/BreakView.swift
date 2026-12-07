@@ -110,12 +110,12 @@ struct BreakView: View {
             }, { EmptyView() })
             row(.top, {
                 BreakCountdownClock(model: model, start: startDate, end: endDate,
-                               autoFinish: !isLong && !autoFinishLock, coverWidth: size.width)
+                                    autoFinish: !isLong && !autoFinishLock, coverWidth: size.width)
             }, { exitButton })
             Spacer(minLength: 24)
             row(.bottom, {
-                BreakIdeaCard(model: model, isLong: isLong, finished: finished, forceCloseLock: forceCloseLock,
-                         imageHeight: size.width >= 1024 ? 160 : 128)
+                BreakIdeaCard(model: model, idea: model.breakIdea, isLong: isLong, finished: finished, forceCloseLock: forceCloseLock,
+                              imageHeight: size.width >= 1024 ? 160 : 128)
             }, { settingsTrigger })
         }
         .frame(width: width, height: height, alignment: .topLeading)
@@ -254,7 +254,7 @@ struct BreakView: View {
                         Text(linkedText([("\(model.t(SettingsStrings.createdBy)) ", nil),
                                          (model.t(SettingsStrings.author), SettingsStrings.authorURL)]))
                         Text(linkedText([("\(model.t(SettingsStrings.thanksTo)) ", nil),
-                                         ("Katerina Limpitsouni", SettingsStrings.undrawURL),
+                                         (model.t(SettingsStrings.illustrator), SettingsStrings.undrawURL),
                                          (" \(model.t(SettingsStrings.thanksFor))", nil)]))
                     }
                     .font(.smeFootnote)
