@@ -17,7 +17,7 @@ private enum T {
 
 /// Row content without its own group: the main pane wraps it in a `GlassGroup`, the
 /// settings section puts it in the Meetings group under the switch.
-struct CalendarAccessWarning: View {
+struct MenuCalendarAccessWarning: View {
     let model: AppModel
     /// Set by the parent while its own calendar action is in flight.
     var disabled = false

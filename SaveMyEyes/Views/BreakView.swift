@@ -109,12 +109,12 @@ struct BreakView: View {
                     .padding(.bottom, 16)
             }, { EmptyView() })
             row(.top, {
-                CountdownClock(model: model, start: startDate, end: endDate,
+                BreakCountdownClock(model: model, start: startDate, end: endDate,
                                autoFinish: !isLong && !autoFinishLock, coverWidth: size.width)
             }, { exitButton })
             Spacer(minLength: 24)
             row(.bottom, {
-                IdeaCard(model: model, isLong: isLong, finished: finished, forceCloseLock: forceCloseLock,
+                BreakIdeaCard(model: model, isLong: isLong, finished: finished, forceCloseLock: forceCloseLock,
                          imageHeight: size.width >= 1024 ? 160 : 128)
             }, { settingsTrigger })
         }

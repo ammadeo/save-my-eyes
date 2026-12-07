@@ -29,10 +29,10 @@ A menu-bar agent that enforces breaks gently: the break is a full-screen cover y
 
 ## Capabilities and Constraints
 
-- Swift 5 language mode, SwiftUI views hosted in AppKit windows, xcodegen project (`SaveMyEyes/project.yml`), XCTest unit tests (`make test`).
-- macOS 14 is the minimum, the development Mac runs macOS 27.2. The native window materials (Liquid Glass on macOS 26+, NSVisualEffectView materials before) are painted by `Sources/Windows/GlassBacking.swift`; SwiftUI views paint no background.
-- `AppModel` is the one object views talk to; `WindowCoordinating`, `CalendarServicing` and `DeviceDetecting` (`Sources/Core/Contracts.swift`) are the fixed seams between core, windows, the calendar and device detection (a camera or microphone in use).
-- Unit tests in `SaveMyEyes/Tests` must keep passing; they cover settings clamping and persistence, the break rules and scheduler, calendar rules, device detection and the settings form.
+- Swift 5 language mode, SwiftUI views hosted in AppKit windows, xcodegen project (`project.yml`), XCTest unit tests (`make test`).
+- macOS 14 is the minimum, the development Mac runs macOS 27.2. The native window materials (Liquid Glass on macOS 26+, NSVisualEffectView materials before) are painted by `SaveMyEyes/Windows/GlassBacking.swift`; SwiftUI views paint no background.
+- `AppModel` is the one object views talk to; `WindowCoordinating`, `CalendarServicing` and `DeviceDetecting` (`SaveMyEyes/Core/Contracts.swift`) are the fixed seams between core, windows, the calendar and device detection (a camera or microphone in use).
+- Unit tests in `SaveMyEyesTests` must keep passing; they cover settings clamping and persistence, the break rules and scheduler, calendar rules, device detection and the settings form.
 - Terminology: "short break", "long break", "stop protection" (pause for 1–3 h), "turn off protection" (quit for this session), "meeting" (the one word for anything that pauses breaks: a calendar event, or a camera or microphone in use; the UI never says "call").
 
 ## Brand Commitments
@@ -42,14 +42,14 @@ A menu-bar agent that enforces breaks gently: the break is a full-screen cover y
 
 ## Evidence on Hand
 
-- Six unDraw illustrations for break ideas in `src/assets/images/`, app icon in `src/assets/app-icon.png`, ten inline SVG icons in `src/assets/icons/`, two sound cues in `src/assets/music/`.
-- Screenshots of the previous (navy "brand") look in `docs/migration/`.
+- Seven unDraw illustrations for break ideas and the flattened app icon in `SaveMyEyes/Resources/Images/`, the Liquid Glass app icon in `SaveMyEyes/Resources/AppIcon.icon`, two sound cues in `SaveMyEyes/Resources/Sounds/`.
+- Screenshots of the previous (navy "brand") look are in git history (`docs/migration/`, removed with the Node-era files).
 - No testimonials, metrics or press; do not invent any.
 
 ## Product Principles
 
 - Only what has to be there is there: a break screen is a pause, not a dashboard.
-- Never trap: every cover offers a one-click exit, and a cover that cannot be left is a bug, not a state to recover from (`Sources/Core/EscapeRules.swift`). The app crashes on purpose, which releases the screens, if no cover has a reachable exit button for 10 s, if an exit button does not close the covers, or if the main thread hangs for 20 s with a cover up. Breaks stay off until the app is reopened or the next login. There is no fallback UI and no global shortcut.
+- Never trap: every cover offers a one-click exit, and a cover that cannot be left is a bug, not a state to recover from (`SaveMyEyes/Core/EscapeRules.swift`). The app crashes on purpose, which releases the screens, if no cover has a reachable exit button for 10 s, if an exit button does not close the covers, or if the main thread hangs for 20 s with a cover up. Breaks stay off until the app is reopened or the next login. There is no fallback UI and no global shortcut.
 - Follow the Mac: system appearance, system font, system materials and controls where a native one exists.
 - Calm by default: colour only on the one action that matters and on progress.
 - Bilingual parity: every string exists in English and Polish.

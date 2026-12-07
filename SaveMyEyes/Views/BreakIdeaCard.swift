@@ -50,7 +50,7 @@ struct Idea {
     static func random(long: Bool) -> Idea { (long ? Idea.long : Idea.short).randomElement()! }
 }
 
-struct IdeaCard: View {
+struct BreakIdeaCard: View {
     let model: AppModel
     let isLong: Bool
     let finished: Bool
