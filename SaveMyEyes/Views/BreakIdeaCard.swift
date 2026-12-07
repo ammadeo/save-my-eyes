@@ -1,5 +1,5 @@
 // Bottom-left of the cover: the break idea the model drew as the break started
-// (`AppModel.breakIdea`, from the idea sets in `Core/Ideas`), or after a finished long break
+// (`AppModel.breakIdea`, from the idea sets in `Ideas/`), or after a finished long break
 // the "Save My Eyes is free" donation card. Port of IndexIdea.vue + ContentDonation.vue.
 
 import SwiftUI
@@ -13,7 +13,7 @@ private enum T {
     static let donationNote = L("Opens in your browser", "Otworzy się w Twojej przeglądarce")
 }
 
-struct IdeaCard: View {
+struct BreakIdeaCard: View {
     let model: AppModel
     /// `nil` when no idea set had one for this break: the card is left out.
     let idea: Idea?

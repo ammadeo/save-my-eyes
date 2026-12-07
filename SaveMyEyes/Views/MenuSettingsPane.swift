@@ -132,7 +132,7 @@ private struct CalendarSection: View {
                           disabled: busy)
                 if enabled && model.calendarStatus.needsAccess {
                     GroupDivider()
-                    CalendarAccessWarning(model: model, disabled: busy)
+                    MenuCalendarAccessWarning(model: model, disabled: busy)
                 }
                 GroupDivider()
                 SwitchRow(label: model.t(T.devices), detail: model.t(T.devicesDetail),

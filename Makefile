@@ -1,22 +1,22 @@
-# Native macOS app in SaveMyEyes/ (Swift, SwiftUI, AppKit). Requires Xcode 26+ and xcodegen
+# Native macOS app (Swift, SwiftUI, AppKit). Requires Xcode 26+ and xcodegen
 # (`brew install xcodegen`). The .xcodeproj is generated and not committed.
 
 XCODEGEN ?= xcodegen
-PROJECT   = SaveMyEyes/SaveMyEyes.xcodeproj
+PROJECT   = SaveMyEyes.xcodeproj
 SCHEME    = SaveMyEyes
 # Build products stay inside the repo (git-ignored). With the repo under a folder macOS
 # protects (Documents, Desktop, Downloads), `make test` makes macOS ask "would like to access
 # files in your Documents folder" after every rebuild: the test host reads its build folder,
 # and each ad-hoc signed build is a new app to the privacy system. `make run` does not ask.
 # `make test DERIVED=<a folder outside Documents>` avoids the prompt.
-DERIVED  ?= SaveMyEyes/build
+DERIVED  ?= build
 APP       = $(DERIVED)/Build/Products/Debug/Save\ My\ Eyes.app
 XCB       = xcodebuild -project $(PROJECT) -scheme $(SCHEME) -derivedDataPath $(DERIVED) -destination 'platform=macOS' CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES
 
 .PHONY: project build test run release dist install clean
 
 project:
-	cd SaveMyEyes && $(XCODEGEN) generate --quiet
+	$(XCODEGEN) generate --quiet
 
 build: project
 	$(XCB) -configuration Debug build 2>&1 | tail -20
@@ -40,7 +40,7 @@ release: project
 # Signed and notarized by itself when a "Developer ID Application" certificate is in the keychain
 # (one-time setup in the README), so downloads open without the "Apple could not verify" warning.
 # Without the certificate the build stays ad-hoc signed.
-VERSION = $(shell sed -n 's/^ *MARKETING_VERSION: "\(.*\)"/\1/p' SaveMyEyes/project.yml)
+VERSION = $(shell sed -n 's/^ *MARKETING_VERSION: "\(.*\)"/\1/p' project.yml)
 DIST    = dist
 DMG     = $(DIST)/Save-My-Eyes-$(VERSION).dmg
 RELEASE_APP = $(DERIVED)/Build/Products/Release/Save My Eyes.app

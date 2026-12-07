@@ -28,7 +28,7 @@ struct MenuMainPane: View {
             }
 
             if model.calendarStatus.needsAccess {
-                GlassGroup { CalendarAccessWarning(model: model) }
+                GlassGroup { MenuCalendarAccessWarning(model: model) }
             }
 
             Button {

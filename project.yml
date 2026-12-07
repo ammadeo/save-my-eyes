@@ -1,6 +1,6 @@
-# Xcode project definition for xcodegen (`make project` at the repo root regenerates
-# SaveMyEyes.xcodeproj, which is not committed). Sources are folder-based: any .swift file
-# under Sources/ or Tests/ is part of the matching target after regeneration.
+# Xcode project definition for xcodegen (`make project` regenerates SaveMyEyes.xcodeproj,
+# which is not committed). Sources are folder-based: any .swift file under SaveMyEyes/ or
+# SaveMyEyesTests/ is part of the matching target after regeneration.
 name: SaveMyEyes
 options:
   bundleIdPrefix: com.ammadeo
@@ -26,14 +26,19 @@ targets:
     type: application
     platform: macOS
     sources:
-      - path: Sources
-      - path: Resources/Images
+      - path: SaveMyEyes
+        excludes:
+          - "Resources/**"
+          # Build output of checkouts made before the move to the repo root.
+          - "build/**"
+          - "*.xcodeproj/**"
+      - path: SaveMyEyes/Resources/Images
         type: folder
-      - path: Resources/Sounds
+      - path: SaveMyEyes/Resources/Sounds
         type: folder
-      - path: Resources/Icons/AppIcon.icon
+      - path: SaveMyEyes/Resources/AppIcon.icon
     info:
-      path: Resources/Info.plist
+      path: SaveMyEyes/Resources/Info.plist
       properties:
         CFBundleName: Save My Eyes
         CFBundleDisplayName: Save My Eyes
@@ -52,7 +57,7 @@ targets:
         NSSupportsAutomaticTermination: false
         NSSupportsSuddenTermination: false
     entitlements:
-      path: Resources/SaveMyEyes.entitlements
+      path: SaveMyEyes/Resources/SaveMyEyes.entitlements
       properties:
         com.apple.security.personal-information.calendars: true
     settings:
@@ -78,7 +83,7 @@ targets:
     type: bundle.unit-test
     platform: macOS
     sources:
-      - path: Tests
+      - path: SaveMyEyesTests
     dependencies:
       - target: SaveMyEyes
     settings:

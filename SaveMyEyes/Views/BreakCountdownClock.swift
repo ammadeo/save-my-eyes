@@ -46,7 +46,7 @@ struct TimerInfo: View {
 }
 
 /// "mm : ss" in the display style over a wide sage progress bar; fades to 0.25 when done.
-struct CountdownClock: View {
+struct BreakCountdownClock: View {
     let model: AppModel
     let start: Date
     let end: Date

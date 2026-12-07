@@ -1,6 +1,6 @@
-# Native macOS app (SaveMyEyes/): generated project and build products
-SaveMyEyes/SaveMyEyes.xcodeproj
-SaveMyEyes/build/
+# Generated Xcode project and build products
+SaveMyEyes.xcodeproj
+build/
 dist/
 xcuserdata/
 *.xcuserstate

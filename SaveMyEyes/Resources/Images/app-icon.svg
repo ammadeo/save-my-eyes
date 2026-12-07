@@ -4,7 +4,7 @@
   An eyeball whose pupil is a plus, in the DESIGN.md sage palette: three flat
   layers, no gradients, no baked shadows. Drawn on the macOS icon grid
   (1024 canvas, 824 tile with a 100px margin). The same shapes, on a
-  full-bleed 1024 canvas, are the layers of src-tauri/icons/AppIcon.icon,
+  full-bleed 1024 canvas, are the layers of SaveMyEyes/Resources/AppIcon.icon,
   the Liquid Glass source for macOS 26+.
 -->
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
