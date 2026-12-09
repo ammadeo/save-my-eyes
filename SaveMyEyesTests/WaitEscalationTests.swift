@@ -78,7 +78,7 @@ final class WaitEscalationTests: XCTestCase {
 }
 
 /// Which waiting line the card asks `BeforeBreakWaitingCopy` for at each step.
-final class BeforeBreakWaitingCopyTests: XCTestCase {
+final class WaitingCopyHookTests: XCTestCase {
     func testFirstCountdownHasNoLine() {
         let stage = WaitEscalation.Stage.countdown(from: Date(), again: false)
         XCTAssertNil(BeforeBreakWaitingCopy.line(for: stage, waitedSecs: nil))
