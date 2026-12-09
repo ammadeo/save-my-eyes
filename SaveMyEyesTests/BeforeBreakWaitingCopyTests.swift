@@ -34,7 +34,7 @@ final class BeforeBreakWaitingCopyTests: XCTestCase {
         let copy = BeforeBreakWaitingCopy.self
         XCTAssertNil(copy.line(for: .countdown(from: Date(), again: false), waitedSecs: nil))
         XCTAssertEqual(copy.line(for: .waiting, waitedSecs: 0), copy.byMinute[0])
-        XCTAssertEqual(copy.line(for: .glowing, waitedSecs: 9 * 60 + 59), copy.byMinute[9])
+        XCTAssertEqual(copy.line(for: .waiting, waitedSecs: 9 * 60 + 59), copy.byMinute[9])
         XCTAssertEqual(copy.line(for: .countdown(from: Date(), again: true), waitedSecs: 600), copy.countdownAgain)
         XCTAssertEqual(copy.line(for: .counting, waitedSecs: 1200), copy.afterTen)
     }
