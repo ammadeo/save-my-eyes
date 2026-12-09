@@ -1,6 +1,7 @@
 // The before-break card, opening top-right of the primary display (the user can drag it
 // anywhere): "short break will start in 5 seconds" with a progress bar, Wait, then Skip /
-// Start. Auto-starts after 5 s unless the user waits; waiting escalates (`WaitEscalation`):
+// Start. Auto-starts after 5 s unless the user waits (long breaks only: a short break offers
+// just Skip); waiting escalates (`WaitEscalation`):
 // a light around the card after 1 minute, the countdown again after 10. No background: the
 // window paints the glass with 18 pt corners, and the light is a window behind it.
 
@@ -111,11 +112,18 @@ struct BeforeBreakView: View {
                         Button { model.skipBreak() } label: { Text(model.t(T.skip).capitalizedFirst) }
                             .glassButton(.quiet)
                     }
-                    Button { onPrimary(counting: counting) } label: {
-                        Text((counting ? model.t(T.wait) : model.t(T.start)).capitalizedFirst)
+                    if counting && !isLong {
+                        // A short break is over in seconds: waiting for it makes no sense, so its
+                        // countdown offers only Skip and never escalates.
+                        Button { model.skipBreak() } label: { Text(model.t(T.skip).capitalizedFirst) }
+                            .glassButton(.quiet)
+                    } else {
+                        Button { onPrimary(counting: counting) } label: {
+                            Text((counting ? model.t(T.wait) : model.t(T.start)).capitalizedFirst)
+                        }
+                        .glassButton(counting ? .quiet : .primary)
+                        .keyboardShortcut(.defaultAction)
                     }
-                    .glassButton(counting ? .quiet : .primary)
-                    .keyboardShortcut(.defaultAction)
                 }
                 .padding(.top, 12)
             }
