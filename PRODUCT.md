@@ -18,6 +18,9 @@ Save My Eyes schedules eye breaks: every 20 minutes (configurable) it asks for a
 
 ## Positioning
 
+The app is moving towards a break manager that paces the work day for people who don't stop on their own; see [`docs/V2.md`](docs/V2.md). The rest of this file describes the app as it is today.
+
+
 A menu-bar agent that enforces breaks gently: the break is a full-screen cover you can always skip, not a nag. It is free and open source (GPL-3.0), bilingual (English, Polish), and native on macOS (Swift).
 
 ## Operating Context
