@@ -1,9 +1,10 @@
 // The before-break card, opening top-right of the primary display (the user can drag it
-// anywhere): "short break will start in 5 seconds" with a progress bar, Wait, then Skip /
-// Start. Auto-starts after 5 s unless the user waits (long breaks only: a short break offers
-// just Skip); waiting escalates (`WaitEscalation`):
-// a light around the card after 1 minute, the countdown again after 10. No background: the
-// window paints the glass with 18 pt corners, and the light is a window behind it.
+// anywhere): "short break will start in 5 seconds" with a progress bar and one button. A
+// short break offers Skip. A long break offers Wait, then Skip / Start, and waiting
+// escalates (`WaitEscalation`): the waiting time counts up, one glow around the card at
+// 1 minute, the countdown again at 10. Auto-starts when a countdown runs out. No
+// background: the window paints the glass with 18 pt corners, and the glow is a window
+// behind it.
 
 import AppKit
 import Observation
@@ -13,7 +14,7 @@ private enum T {
     // Polish is kept short: both buttons must fit the 360 pt card side by side.
     static let start = L("start this break", "zacznij przerwę")
     static let wait = L("wait", "zaczekaj")
-    static let skip = L("skip this break", "pomiń przerwę")
+    static let skip = L("skip", "pomiń")
     static let base = L("will start", "zacznie się")
     static let statusWaiting = L("when you're ready", "wtedy, kiedy zechcesz")
     static let statusIn = L("in", "za")
@@ -21,12 +22,16 @@ private enum T {
     static let autoStart = L("Time until the break starts", "Czas do rozpoczęcia przerwy")
 }
 
-/// What the card shares with its window: whether the light around it is on, and the drag
-/// that moves it. The panel owns it; the view writes `glowing` and calls the drag hooks.
+/// What the card shares with its window: whether the light around it is on, where its
+/// buttons are, and the drag that moves it. The panel owns it; the view writes `glowing` and
+/// `buttonFrames` and calls the drag hooks.
 @MainActor
 @Observable
 final class BeforeBreakChrome {
     var glowing = false
+    /// Where the card's buttons are, in the card's own coordinates (origin top-left): the
+    /// panel shows a pointing hand over them and an open hand over the rest.
+    @ObservationIgnored var buttonFrames: [CGRect] = []
     @ObservationIgnored var onDragChanged: (() -> Void)?
     @ObservationIgnored var onDragEnded: (() -> Void)?
 }
@@ -39,6 +44,9 @@ struct BeforeBreakView: View {
     @State private var escalation: WaitEscalation
     @State private var started = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// The card's coordinate space, for `reportsButtonFrame()`.
+    fileprivate static let space = "before-break-card"
 
     init(model: AppModel, chrome: BeforeBreakChrome, autoStartSecs: TimeInterval = 5) {
         self.model = model
@@ -56,6 +64,10 @@ struct BeforeBreakView: View {
         }
         .frame(width: 360)
         .fixedSize(horizontal: false, vertical: true)
+        .coordinateSpace(name: Self.space)
+        .onPreferenceChange(ButtonFramesKey.self) { [chrome] frames in
+            MainActor.assumeIsolated { chrome.buttonFrames = frames }
+        }
         // The whole card is a handle: drag it anywhere (the buttons still click).
         .contentShape(Rectangle())
         .gesture(
@@ -111,18 +123,21 @@ struct BeforeBreakView: View {
                         Spacer(minLength: 0)
                         Button { model.skipBreak() } label: { Text(model.t(T.skip).capitalizedFirst) }
                             .glassButton(.quiet)
+                            .reportsButtonFrame()
                     }
                     if counting && !isLong {
                         // A short break is over in seconds: waiting for it makes no sense, so its
                         // countdown offers only Skip and never escalates.
                         Button { model.skipBreak() } label: { Text(model.t(T.skip).capitalizedFirst) }
                             .glassButton(.quiet)
+                            .reportsButtonFrame()
                     } else {
                         Button { onPrimary(counting: counting) } label: {
                             Text((counting ? model.t(T.wait) : model.t(T.start)).capitalizedFirst)
                         }
                         .glassButton(counting ? .quiet : .primary)
                         .keyboardShortcut(.defaultAction)
+                        .reportsButtonFrame()
                     }
                 }
                 .padding(.top, 12)
@@ -152,6 +167,25 @@ struct BeforeBreakView: View {
         guard !started else { return }
         started = true
         model.startBreak()
+    }
+}
+
+/// Every button's frame in the card, gathered for `BeforeBreakChrome.buttonFrames`.
+private struct ButtonFramesKey: PreferenceKey {
+    static let defaultValue: [CGRect] = []
+    static func reduce(value: inout [CGRect], nextValue: () -> [CGRect]) {
+        value += nextValue()
+    }
+}
+
+private extension View {
+    /// On a button of the card: report where it is, for the cursor.
+    func reportsButtonFrame() -> some View {
+        background {
+            GeometryReader { proxy in
+                Color.clear.preference(key: ButtonFramesKey.self, value: [proxy.frame(in: .named(BeforeBreakView.space))])
+            }
+        }
     }
 }
 

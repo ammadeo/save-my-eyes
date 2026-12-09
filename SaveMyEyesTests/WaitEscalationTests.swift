@@ -2,7 +2,7 @@ import XCTest
 @testable import SaveMyEyes
 
 /// The before-break card's steps while the user keeps waiting: countdown, waiting, glowing
-/// after a minute, the countdown again after ten, then quiet counting.
+/// once at a minute, the countdown again after ten, then quiet counting.
 final class WaitEscalationTests: XCTestCase {
     private let t0 = Date(timeIntervalSinceReferenceDate: 1_000_000)
 
@@ -26,25 +26,29 @@ final class WaitEscalationTests: XCTestCase {
         XCTAssertNil(e.waitedSecs(at: at(3)))
     }
 
-    func testWaitingGlowsAfterAMinute() {
+    func testWaitingGlowsOnceAtOneMinute() {
         var e = make()
         e.wait(at: at(2))
         XCTAssertEqual(e.stage(at: at(2)), .waiting)
-        XCTAssertEqual(e.stage(at: at(61)), .waiting)
-        XCTAssertFalse(e.glows(at: at(61)))
-        XCTAssertEqual(e.stage(at: at(62)), .glowing)
+        XCTAssertFalse(e.glows(at: at(61.9)))
         XCTAssertTrue(e.glows(at: at(62)))
+        XCTAssertTrue(e.glows(at: at(62 + WaitEscalation.glowSecs - 0.1)))
+        // One glow, then off for the rest of the wait.
+        for secs in [62 + WaitEscalation.glowSecs, 120, 300, 601] {
+            XCTAssertFalse(e.glows(at: at(secs)))
+            XCTAssertEqual(e.stage(at: at(secs)), .waiting)
+        }
         XCTAssertNil(e.countdownFraction(at: at(62)))
         XCTAssertEqual(e.waitedSecs(at: at(122)), 120)
     }
 
-    func testCountdownComesBackAfterTenMinutesAndStillGlows() {
+    func testCountdownComesBackAfterTenMinutesWithoutGlow() {
         var e = make()
         e.wait(at: at(2))
         let back = at(602)
-        XCTAssertEqual(e.stage(at: at(601)), .glowing)
+        XCTAssertEqual(e.stage(at: at(601)), .waiting)
         XCTAssertEqual(e.stage(at: back), .countdown(from: back, again: true))
-        XCTAssertTrue(e.glows(at: at(603)))
+        XCTAssertFalse(e.glows(at: at(603)))
         XCTAssertEqual(e.countdownSecsLeft(at: at(603)), 4)
         // Nobody answers: the break starts when that countdown runs out.
         XCTAssertEqual(e.autoStartAt, at(607))
@@ -69,7 +73,7 @@ final class WaitEscalationTests: XCTestCase {
         var e = make()
         e.wait(at: at(2))
         let waiting = e
-        // Pressing Wait while waiting or glowing (the button is Start there) changes nothing.
+        // Pressing Wait while waiting (the button is Start there) changes nothing.
         e.wait(at: at(30))
         e.wait(at: at(300))
         XCTAssertEqual(e, waiting)
@@ -87,7 +91,6 @@ final class WaitingCopyHookTests: XCTestCase {
     func testEachWaitingMinuteGetsItsOwnEntry() {
         for (minute, expected) in BeforeBreakWaitingCopy.byMinute.enumerated() {
             XCTAssertEqual(BeforeBreakWaitingCopy.line(for: .waiting, waitedSecs: minute * 60 + 30), expected)
-            XCTAssertEqual(BeforeBreakWaitingCopy.line(for: .glowing, waitedSecs: minute * 60 + 30), expected)
         }
         XCTAssertLessThanOrEqual(BeforeBreakWaitingCopy.byMinute.count, 10)
     }
