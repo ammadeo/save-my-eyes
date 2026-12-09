@@ -1,14 +1,19 @@
 // Notification-style card that opens top-right of the primary display (port of
 // `open_before_break_window` + `macos::style_panel`): borderless non-activating panel on
 // every Space, glass with an 18 pt radius, sized to the SwiftUI content, never steals focus.
-// The user can drag it anywhere; each new card opens top-right again. Behind it, a
-// click-through child window holds the glow (`BeforeBreakGlow`) and moves with it.
+// The user can drag it anywhere; each new card opens top-right again.
+//
+// The glow (`BeforeBreakGlow`) is a second, click-through window: the card's frame grown by
+// `glowMargin` on every side, ordered just below the card. It is on screen only while it
+// glows and is put in place by `placeGlow()` right before, and again whenever the card moves
+// or resizes meanwhile. It is not a child window: AppKit moves those on its own when the
+// parent resizes, which left the glow off the card.
 //
 // The cursor says what a press would do: a pointing hand over a button, an open hand over
 // the rest of the card (it can be grabbed), a closed hand while dragging. The app is rarely
 // the active one while the card is up, so this cannot use cursor rects (key window only):
-// an always-active tracking area sets the cursor on every mouse move instead. macOS may
-// still show the active app's arrow; there is no public way to force a background cursor.
+// an always-active tracking area sets the cursor on every mouse move, and
+// `BackgroundCursor` makes macOS accept it from an app in the background.
 
 import AppKit
 import SwiftUI
@@ -27,7 +32,7 @@ final class BeforeBreakPanel: NSPanel {
     static let glowMargin: CGFloat = 40
 
     private let host: NSHostingController<BeforeBreakView>
-    private let chrome: BeforeBreakChrome
+    let chrome: BeforeBreakChrome
     private let glow: NSPanel
     private var sizeObservation: NSKeyValueObservation?
     private var anchorScreen: NSScreen?
@@ -68,6 +73,8 @@ final class BeforeBreakPanel: NSPanel {
         }
         chrome.onDragChanged = { [weak self] in self?.dragMoved() }
         chrome.onDragEnded = { [weak self] in self?.dragEnded() }
+        chrome.onGlowChanged = { [weak self] glowing in self?.glowChanged(glowing) }
+        _ = BackgroundCursor.allowed
         contentView?.addTrackingArea(NSTrackingArea(
             rect: .zero,
             options: [.activeAlways, .mouseEnteredAndExited, .mouseMoved, .inVisibleRect],
@@ -76,7 +83,7 @@ final class BeforeBreakPanel: NSPanel {
     }
 
     private static func makeGlowWindow(chrome: BeforeBreakChrome) -> NSPanel {
-        let glow = NSPanel(
+        let glow = GlowWindow(
             contentRect: .zero,
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
@@ -91,7 +98,9 @@ final class BeforeBreakPanel: NSPanel {
         glow.hidesOnDeactivate = false
         glow.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         let view = NSHostingView(rootView: BeforeBreakGlow(chrome: chrome, margin: glowMargin, cornerRadius: cornerRadius))
+        // Fill the window exactly: no sizing of its own, no safe-area inset under the menu bar.
         view.sizingOptions = []
+        view.safeAreaRegions = []
         glow.contentView = view
         return glow
     }
@@ -104,9 +113,25 @@ final class BeforeBreakPanel: NSPanel {
         anchorScreen = screen
         fit()
         orderFrontRegardless()
-        // A child window stays just below the card and moves with it.
-        addChildWindow(glow, ordered: .below)
+    }
+
+    // MARK: Glow
+
+    /// Where the glow's window is, and whether it is showing (for the tests).
+    var glowFrame: NSRect { glow.frame }
+    var glowIsOnScreen: Bool { glow.isVisible }
+
+    /// The glow window on screen for as long as the glow lasts, exactly around the card.
+    private func glowChanged(_ glowing: Bool) {
+        guard glowing else { return glow.orderOut(nil) }
         placeGlow()
+        glow.order(.below, relativeTo: windowNumber)
+        Log.info("windows", "glow at \(glow.frame) around the card at \(frame)")
+    }
+
+    private func placeGlow() {
+        let target = frame.insetBy(dx: -Self.glowMargin, dy: -Self.glowMargin)
+        if glow.frame != target { glow.setFrame(target, display: true) }
     }
 
     // MARK: Cursor
@@ -137,6 +162,7 @@ final class BeforeBreakPanel: NSPanel {
         movedByUser = true
         NSCursor.closedHand.set()
         setFrameOrigin(NSPoint(x: start.origin.x + mouse.x - start.mouse.x, y: start.origin.y + mouse.y - start.mouse.y))
+        placeGlow()
     }
 
     private func dragEnded() {
@@ -144,13 +170,10 @@ final class BeforeBreakPanel: NSPanel {
         // Never leave the card under the menu bar or off every display.
         let visible = NSScreen.screens.contains { $0.visibleFrame.intersects(frame.insetBy(dx: 40, dy: 20)) }
         let target: NSRect? = visible ? constrainFrameRect(frame, to: screen) : anchoredFrame(height: frame.height)
-        if let target, target != frame { setFrame(target, display: true, animate: true) }
+        if let target, target != frame { setFrame(target, display: true) }
         if !visible { movedByUser = false }
+        placeGlow()
         updateCursor()
-    }
-
-    private func placeGlow() {
-        glow.setFrame(frame.insetBy(dx: -Self.glowMargin, dy: -Self.glowMargin), display: true)
     }
 
     private func fit() {
@@ -184,9 +207,17 @@ final class BeforeBreakPanel: NSPanel {
         sizeObservation = nil
         chrome.onDragChanged = nil
         chrome.onDragEnded = nil
-        removeChildWindow(glow)
+        chrome.onGlowChanged = nil
         glow.close()
         super.close()
         callback?()
     }
+}
+
+/// The glow's window goes exactly where the card puts it, also under the menu bar, and never
+/// takes part in focus.
+private final class GlowWindow: NSPanel {
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
 }
