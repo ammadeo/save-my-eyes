@@ -9,11 +9,12 @@
 // or resizes meanwhile. It is not a child window: AppKit moves those on its own when the
 // parent resizes, which left the glow off the card.
 //
-// The cursor says what a press would do: a pointing hand over a button, an open hand over
-// the rest of the card (it can be grabbed), a closed hand while dragging. The app is rarely
-// the active one while the card is up, so this cannot use cursor rects (key window only):
-// an always-active tracking area sets the cursor on every mouse move, and
-// `BackgroundCursor` makes macOS accept it from an app in the background.
+// Dragging follows `CardDragRules`: the card resists being pulled past 12 pt from the edge
+// of the work area and springs back there on release, staying where the user left it
+// otherwise. The cursor stays the system arrow, as over any floating window of an app in
+// the background. Buttons light up under the mouse instead: the app is rarely the active
+// one while the card is up, so an always-active tracking area tells the card which button
+// the mouse is over (`BeforeBreakChrome.hoveredButton`).
 
 import AppKit
 import SwiftUI
@@ -41,6 +42,8 @@ final class BeforeBreakPanel: NSPanel {
     private var movedByUser = false
     /// Mouse location and window origin when the current drag began.
     private var dragStart: (mouse: NSPoint, origin: NSPoint)?
+    /// Runs the settle after a drag that ended past the limits.
+    private var springTimer: Timer?
 
     init(model: AppModel) {
         let chrome = BeforeBreakChrome()
@@ -74,7 +77,7 @@ final class BeforeBreakPanel: NSPanel {
         chrome.onDragChanged = { [weak self] in self?.dragMoved() }
         chrome.onDragEnded = { [weak self] in self?.dragEnded() }
         chrome.onGlowChanged = { [weak self] glowing in self?.glowChanged(glowing) }
-        _ = BackgroundCursor.allowed
+        chrome.onButtonFramesChanged = { [weak self] in self?.updateHover() }
         contentView?.addTrackingArea(NSTrackingArea(
             rect: .zero,
             options: [.activeAlways, .mouseEnteredAndExited, .mouseMoved, .inVisibleRect],
@@ -107,6 +110,9 @@ final class BeforeBreakPanel: NSPanel {
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+    /// The card goes exactly where `fit()` and the drag put it. AppKit would otherwise keep
+    /// it below the menu bar on its own, which would fight the rubber band at the top edge.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 
     /// Order front at the top-right of `screen`'s work area without taking focus.
     func show(on screen: NSScreen?) {
@@ -134,46 +140,79 @@ final class BeforeBreakPanel: NSPanel {
         if glow.frame != target { glow.setFrame(target, display: true) }
     }
 
-    // MARK: Cursor
+    // MARK: Hover
 
-    override func mouseEntered(with event: NSEvent) { updateCursor() }
-    override func mouseMoved(with event: NSEvent) { updateCursor() }
-    override func mouseExited(with event: NSEvent) {
-        // A drag can outrun the card for a moment; keep the closed hand until it ends.
-        if dragStart == nil { NSCursor.arrow.set() }
-    }
+    override func mouseEntered(with event: NSEvent) { updateHover() }
+    override func mouseMoved(with event: NSEvent) { updateHover() }
+    override func mouseExited(with event: NSEvent) { chrome.hoveredButton = nil }
 
-    private func updateCursor() {
-        guard dragStart == nil else { return NSCursor.closedHand.set() }
+    /// Which button the mouse is over, if any. None while the card is being dragged.
+    private func updateHover() {
         // The card's coordinates start top-left; the window's start bottom-left.
         let mouse = mouseLocationOutsideOfEventStream
         let inCard = CGPoint(x: mouse.x, y: frame.height - mouse.y)
-        guard CGRect(origin: .zero, size: frame.size).contains(inCard) else { return NSCursor.arrow.set() }
-        let overButton = chrome.buttonFrames.contains { $0.contains(inCard) }
-        (overButton ? NSCursor.pointingHand : NSCursor.openHand).set()
+        let hovered = dragStart == nil ? chrome.buttonFrames.first(where: { $0.value.contains(inCard) })?.key : nil
+        if chrome.hoveredButton != hovered { chrome.hoveredButton = hovered }
     }
 
     // MARK: Dragging
 
     private func dragMoved() {
         let mouse = NSEvent.mouseLocation
-        if dragStart == nil { dragStart = (mouse, frame.origin) }
+        if dragStart == nil {
+            stopSpring()
+            dragStart = (mouse, frame.origin)
+            chrome.hoveredButton = nil
+        }
         guard let start = dragStart else { return }
         movedByUser = true
-        NSCursor.closedHand.set()
-        setFrameOrigin(NSPoint(x: start.origin.x + mouse.x - start.mouse.x, y: start.origin.y + mouse.y - start.mouse.y))
+        let asked = NSPoint(x: start.origin.x + mouse.x - start.mouse.x, y: start.origin.y + mouse.y - start.mouse.y)
+        // Past the limits the card follows less and less.
+        setFrameOrigin(dragLimits(at: mouse).map { CardDragRules.rubberBanded(asked, in: $0) } ?? asked)
         placeGlow()
     }
 
     private func dragEnded() {
+        let limits = dragLimits(at: NSEvent.mouseLocation)
         dragStart = nil
-        // Never leave the card under the menu bar or off every display.
-        let visible = NSScreen.screens.contains { $0.visibleFrame.intersects(frame.insetBy(dx: 40, dy: 20)) }
-        let target: NSRect? = visible ? constrainFrameRect(frame, to: screen) : anchoredFrame(height: frame.height)
-        if let target, target != frame { setFrame(target, display: true) }
-        if !visible { movedByUser = false }
-        placeGlow()
-        updateCursor()
+        // Back inside the limits, at the spot nearest to where it was let go.
+        if let limits { settle(at: CardDragRules.clamped(frame.origin, to: limits)) }
+        updateHover()
+    }
+
+    /// Where the card may rest on the display the mouse is on (else the card's own).
+    private func dragLimits(at mouse: NSPoint) -> CGRect? {
+        let display = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? screen ?? anchorScreen ?? NSScreen.main
+        guard let area = display?.visibleFrame else { return nil }
+        return CardDragRules.limits(for: frame.size, in: area, margin: Self.margin)
+    }
+
+    /// Move to `target` on a short spring (`SpringBack`); at once with Reduce Motion.
+    private func settle(at target: NSPoint) {
+        stopSpring()
+        guard target != frame.origin else { return }
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            setFrameOrigin(target)
+            return placeGlow()
+        }
+        let spring = SpringBack(from: frame.origin, to: target)
+        let began = Date()
+        let timer = Timer(timeInterval: 1.0 / 120, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let t = Date().timeIntervalSince(began)
+                self.setFrameOrigin(t < spring.duration ? spring.position(at: t) : target)
+                self.placeGlow()
+                if t >= spring.duration { self.stopSpring() }
+            }
+        }
+        springTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    private func stopSpring() {
+        springTimer?.invalidate()
+        springTimer = nil
     }
 
     private func fit() {
@@ -181,13 +220,22 @@ final class BeforeBreakPanel: NSPanel {
         if height <= 0 { height = host.view.fittingSize.height }
         guard height > 0 else { return }
         height = ceil(height)
-        let next = movedByUser
-            ? NSRect(x: frame.minX, y: frame.maxY - height, width: Self.width, height: height)
-            : anchoredFrame(height: height)
+        let next = movedByUser ? movedFrame(height: height) : anchoredFrame(height: height)
         guard let next, next != frame else { return }
         setFrame(next, display: true)
         invalidateShadow()
         placeGlow()
+    }
+
+    /// Where the user left it: the same top-left corner, growing downwards, kept inside the
+    /// limits of its display.
+    private func movedFrame(height: CGFloat) -> NSRect? {
+        let size = NSSize(width: Self.width, height: height)
+        var origin = NSPoint(x: frame.minX, y: frame.maxY - height)
+        if let area = (screen ?? anchorScreen)?.visibleFrame {
+            origin = CardDragRules.clamped(origin, to: CardDragRules.limits(for: size, in: area, margin: Self.margin))
+        }
+        return NSRect(origin: origin, size: size)
     }
 
     /// Top-right of the anchor screen's work area.
@@ -208,6 +256,8 @@ final class BeforeBreakPanel: NSPanel {
         chrome.onDragChanged = nil
         chrome.onDragEnded = nil
         chrome.onGlowChanged = nil
+        chrome.onButtonFramesChanged = nil
+        stopSpring()
         glow.close()
         super.close()
         callback?()

@@ -31,7 +31,8 @@ test: project
 # SME_DEV_WAIT_SECS=6 makes the before-break card glow after 6 s of waiting and count down
 # again after 60 s (instead of 1 and 10 minutes),
 # SME_DEV_CARD=long opens the before-break card for a long break at startup (waiting: the
-# card also presses Wait by itself after a second).
+# card also presses Wait by itself after a second; tour: it then shows every waiting message,
+# one waiting minute every 3 s).
 run: build
 	pkill -x "Save My Eyes" || true
 	open $(APP) --env SME_DEV_EVERY_SECS=$${SME_DEV_EVERY_SECS:-} --env SME_DEV_OPEN_MENU=$${SME_DEV_OPEN_MENU:-} --env SME_DEV_MICROPHONE=$${SME_DEV_MICROPHONE:-} --env SME_DEV_SUN=$${SME_DEV_SUN:-} --env SME_DEV_WAIT_SECS=$${SME_DEV_WAIT_SECS:-} --env SME_DEV_CARD=$${SME_DEV_CARD:-}

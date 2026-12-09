@@ -1,12 +1,13 @@
 // The before-break card, opening top-right of the primary display (the user can drag it
-// anywhere). Under the title sits one line of text that never wraps, so the card keeps its
-// height: "Short break will start in 5 seconds" during the countdown, and for a long break
-// the waiting messages (`BeforeBreakWaitingCopy`) once the user pressed Wait. A short break
-// offers Skip. A long break offers Wait, then Skip / Start, and waiting escalates
-// (`WaitEscalation`): the waiting time counts up on a second line, one glow around the card
-// at 1 minute, the countdown again at 10. Auto-starts when a countdown runs out. No
-// background: the window paints the glass with 18 pt corners, and the glow is a window
-// behind it.
+// anywhere on a display by any part that is not a button). Under the title sits one line of
+// text that never wraps: "Short break will start in 5 seconds" during the countdown, and for
+// a long break the waiting messages (`BeforeBreakWaitingCopy`) once the user pressed Wait. A
+// short break offers Skip. A long break offers Wait, then Skip / Start, and waiting
+// escalates (`WaitEscalation`): from 1 minute the waiting time counts up on a second line
+// (its space is held from the start, so a long break's card never changes height), one glow
+// around the card at 1 minute, the countdown again at 10. Auto-starts when a countdown runs
+// out. No background: the window paints the glass with 18 pt corners, and the glow is a
+// window behind it.
 
 import AppKit
 import Observation
@@ -22,21 +23,33 @@ private enum T {
     static let statusWaiting = L("when you're ready", "wtedy, kiedy zechcesz")
     static let statusIn = L("in", "za")
     static let waitingPrefix = L("You've been waiting for", "Czekasz już")
-    static let underAMinute = L("under a minute", "niecałą minutę")
     static let autoStart = L("Time until the break starts", "Czas do rozpoczęcia przerwy")
 }
 
+/// The card's buttons, for telling which one the mouse is over.
+enum BeforeBreakButton: Hashable {
+    case skip
+    /// Wait during a countdown, Start while waiting.
+    case primary
+}
+
 /// What the card shares with its window: when the light around it came on, where its
-/// buttons are, and the drag that moves it. The panel owns it; the view calls `setGlowing`
-/// and the drag hooks and writes `buttonFrames`.
+/// buttons are and which one the mouse is over, and the drag that moves it. The panel owns
+/// it; the view calls `setGlowing` and the drag hooks and writes `buttonFrames`.
 @MainActor
 @Observable
 final class BeforeBreakChrome {
     /// When the glow began; `nil` while it is off. `BeforeBreakGlow` draws from this.
     private(set) var glowStartedAt: Date?
-    /// Where the card's buttons are, in the card's own coordinates (origin top-left): the
-    /// panel shows a pointing hand over them and an open hand over the rest.
-    @ObservationIgnored var buttonFrames: [CGRect] = []
+    /// The button under the mouse, which the card lights up. Set by the panel: hover events
+    /// do not reach a view of an app in the background by themselves.
+    var hoveredButton: BeforeBreakButton?
+    /// Where the card's buttons are, in the card's own coordinates (origin top-left).
+    @ObservationIgnored var buttonFrames: [BeforeBreakButton: CGRect] = [:] {
+        didSet { if buttonFrames != oldValue { onButtonFramesChanged?() } }
+    }
+    /// The buttons changed or moved (the mouse may now be over another one).
+    @ObservationIgnored var onButtonFramesChanged: (() -> Void)?
     /// The glow is about to show (the panel puts its window in place first) or has ended.
     @ObservationIgnored var onGlowChanged: ((Bool) -> Void)?
     @ObservationIgnored var onDragChanged: (() -> Void)?
@@ -59,7 +72,7 @@ struct BeforeBreakView: View {
     @State private var started = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// The card's coordinate space, for `reportsButtonFrame()`.
+    /// The card's coordinate space, for `cardButton(_:hovered:)`.
     fileprivate static let space = "before-break-card"
 
     init(model: AppModel, chrome: BeforeBreakChrome, autoStartSecs: TimeInterval = 5) {
@@ -92,8 +105,18 @@ struct BeforeBreakView: View {
         #if DEBUG
         .task {
             // `SME_DEV_CARD=waiting` (dev aid): the card presses Wait by itself after a second.
-            guard ProcessInfo.processInfo.environment["SME_DEV_CARD"] == "waiting" else { return }
+            // `tour` then walks through every waiting message: a waiting minute passes every
+            // 3 s, the countdown returns at "10 minutes", and 3 s later Wait is pressed again.
+            let mode = ProcessInfo.processInfo.environment["SME_DEV_CARD"]
+            guard mode == "waiting" || mode == "tour" else { return }
             try? await Task.sleep(for: .seconds(1))
+            escalation.wait(at: Date())
+            guard mode == "tour" else { return }
+            for _ in 1...10 {
+                try? await Task.sleep(for: .seconds(3))
+                escalation.skipAhead(57)
+            }
+            try? await Task.sleep(for: .seconds(3))
             escalation.wait(at: Date())
         }
         #endif
@@ -124,11 +147,14 @@ struct BeforeBreakView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
                     .padding(.top, 2)
-                if let detail = text.detail {
-                    detail
+                if isLong {
+                    // A long break's card always holds this line, empty until there is
+                    // something to say, so it never changes height.
+                    (text.detail ?? Text(verbatim: " "))
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
                         .padding(.top, 2)
+                        .accessibilityHidden(text.detail == nil)
                 }
                 HStack(spacing: 8) {
                     if let fraction = escalation.countdownFraction(at: now) {
@@ -138,21 +164,21 @@ struct BeforeBreakView: View {
                         Spacer(minLength: 0)
                         Button { model.skipBreak() } label: { Text(model.t(T.skip).capitalizedFirst) }
                             .glassButton(.quiet)
-                            .reportsButtonFrame()
+                            .cardButton(.skip, hovered: chrome.hoveredButton)
                     }
                     if counting && !isLong {
                         // A short break is over in seconds: waiting for it makes no sense, so its
                         // countdown offers only Skip and never escalates.
                         Button { model.skipBreak() } label: { Text(model.t(T.skip).capitalizedFirst) }
                             .glassButton(.quiet)
-                            .reportsButtonFrame()
+                            .cardButton(.skip, hovered: chrome.hoveredButton)
                     } else {
                         Button { onPrimary(counting: counting) } label: {
                             Text((counting ? model.t(T.wait) : model.t(T.start)).capitalizedFirst)
                         }
                         .glassButton(counting ? .quiet : .primary)
                         .keyboardShortcut(.defaultAction)
-                        .reportsButtonFrame()
+                        .cardButton(.primary, hovered: chrome.hoveredButton)
                     }
                 }
                 .padding(.top, 12)
@@ -169,7 +195,7 @@ struct BeforeBreakView: View {
     ///                     message                               detail
     /// countdown           "Long break will start in 5 seconds"  -
     /// waiting, counting   the waiting message for this minute   "You've been waiting for …"
-    ///                                                           (from the first Wait on)
+    ///                                                           (from 1 minute on)
     /// countdown again     the message for the 10-minute mark    "Long break will start in …"
     private func lines(now: Date) -> (message: String, detail: Text?) {
         let stage = escalation.stage(at: now)
@@ -194,11 +220,10 @@ struct BeforeBreakView: View {
         }
     }
 
-    /// From the first Wait: "under a minute", then "2 minutes", refreshed by the minute. Shown
-    /// from the press on, so the card grows once, with the new buttons, and not a minute later.
+    /// "2 minutes" once at least a minute has passed; refreshed by the minute, on the same
+    /// tick as the message above it changes.
     private func waitingInfo(now: Date) -> String? {
-        guard let secs = escalation.waitedSecs(at: now) else { return nil }
-        guard secs >= 60 else { return model.t(T.underAMinute) }
+        guard let secs = escalation.waitedSecs(at: now), secs >= 60 else { return nil }
         let info = HumanDuration.formatted(seconds: secs / 60 * 60, lang: model.lang)
         // "Czekasz już minutę", not "1 minuta"; "1 godzinę", not "1 godzina".
         if model.lang == .pl, info.hasPrefix("1 minuta") { return "minutę" }
@@ -219,18 +244,25 @@ struct BeforeBreakView: View {
 
 /// Every button's frame in the card, gathered for `BeforeBreakChrome.buttonFrames`.
 private struct ButtonFramesKey: PreferenceKey {
-    static let defaultValue: [CGRect] = []
-    static func reduce(value: inout [CGRect], nextValue: () -> [CGRect]) {
-        value += nextValue()
+    static let defaultValue: [BeforeBreakButton: CGRect] = [:]
+    static func reduce(value: inout [BeforeBreakButton: CGRect], nextValue: () -> [BeforeBreakButton: CGRect]) {
+        value.merge(nextValue()) { _, new in new }
     }
 }
 
 private extension View {
-    /// On a button of the card: report where it is, for the cursor.
-    func reportsButtonFrame() -> some View {
-        background {
+    /// On a button of the card: report where it is, and light it up while the mouse is over it.
+    func cardButton(_ button: BeforeBreakButton, hovered: BeforeBreakButton?) -> some View {
+        overlay {
+            RoundedRectangle(cornerRadius: GlassButtonSize.regular.radius, style: .continuous)
+                .fill(Theme.fill)
+                .opacity(hovered == button ? 1 : 0)
+                .allowsHitTesting(false)
+        }
+        .animation(.easeOut(duration: 0.12), value: hovered == button)
+        .background {
             GeometryReader { proxy in
-                Color.clear.preference(key: ButtonFramesKey.self, value: [proxy.frame(in: .named(BeforeBreakView.space))])
+                Color.clear.preference(key: ButtonFramesKey.self, value: [button: proxy.frame(in: .named(BeforeBreakView.space))])
             }
         }
     }

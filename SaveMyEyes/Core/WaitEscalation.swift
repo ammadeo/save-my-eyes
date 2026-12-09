@@ -102,6 +102,13 @@ struct WaitEscalation: Equatable {
         waitedAt.map { max(0, Int(now.timeIntervalSince($0))) }
     }
 
+    #if DEBUG
+    /// Dev aid (`SME_DEV_CARD=tour`): as if `secs` more seconds of waiting had passed.
+    mutating func skipAhead(_ secs: TimeInterval) {
+        waitedAt = waitedAt?.addingTimeInterval(-secs)
+    }
+    #endif
+
     /// The Wait button: on a countdown it moves to the next stage; otherwise it does nothing.
     mutating func wait(at now: Date) {
         guard case let .countdown(_, again) = stage(at: now) else { return }
