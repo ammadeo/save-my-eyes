@@ -1,6 +1,6 @@
 # Testing the app fast, without touching the mouse
 
-The Mac this runs on is usually someone's desk, in use. **A check never moves or clicks the real pointer**: no synthetic mouse events, no `cliclick`, no scripted drags. Everything below gets its answer another way. What only a hand can judge (how a drag or a hover feels) is left to the person, who tries it when they choose.
+The Mac this runs on is usually someone's desk, in use. **A check never moves or clicks the real pointer**: no `CGEvent` posting, no `CGWarpMouseCursorPosition`, no `cliclick`, no AppleScript clicks, no XCUITest. Everything below gets its answer another way. What only a hand can judge (how a drag or a hover feels) is left to the person, who tries it when they choose.
 
 ## Pick the cheapest check that answers the question
 
@@ -26,7 +26,7 @@ Behaviour that depends on time or geometry lives in small types with no clock an
 - `CardDragRules` and `SpringBack` (how far the card may go, how it resists, how it settles): `CardDragRulesTests`
 - `BeforeBreakWaitingCopy` (one message per minute, both languages, each measured against the card's text column so it never wraps): `BeforeBreakWaitingCopyTests`
 
-New behaviour of this kind goes into such a type first, and the view only draws it.
+New behaviour of this kind goes into such a type first, and the view only draws it. For checks on the model itself, build `AppModel(settingsURL:calendar:devices:)` with a temporary settings file and the fakes in `PauseTestSupport.swift`.
 
 ## 2. Real windows, driven by hooks
 
@@ -39,7 +39,7 @@ panel.chrome.onDragChanged?(CGSize(width: 4, height: -3))       // the drag move
 panel.chrome.onDragEnded?()                                     // let go
 ```
 
-When a gesture needs testing, give the window a hook like these and test the hook. A bug found by hand becomes one of these tests before it is fixed.
+Give SwiftUI a moment to lay the window out first (`RunLoop.main.run(until: Date().addingTimeInterval(0.3))`), and throw `XCTSkip("no display")` when `NSScreen.main` is nil. When a gesture needs testing, give the window a small internal hook like these and test the hook. A bug found by hand becomes one of these tests before it is fixed.
 
 ## 3. Dev tour and region screenshots
 
@@ -59,6 +59,8 @@ Capture only the card's rectangle, silently, and compare the pictures (same heig
 screencapture -x -R 1100,40,440,200 state.png
 ```
 
+To look at one view without starting the app at all, render it to a PNG from a temporary test (`NSHostingView` and `cacheDisplay(in:to:)`), look at the file, then delete the test.
+
 A new state that is slow to reach gets a dev aid like these (in `#if DEBUG`), not a script that clicks its way there.
 
 ## 4. The log
@@ -77,7 +79,7 @@ How a drag follows the pointer, how the spring back feels and whether a hover hi
 
 ## Things that bite
 
-- **`make run` and `make test` never at the same time.** The tests run inside the app, and `make run` quits every running copy first, so it kills a test run halfway ("unexpected exit, crash, or test timeout").
+- **`make run` and `make test` never at the same time.** The tests run inside the app, and `make run` quits every running copy first, so it kills a test run halfway ("Restarting after unexpected exit, crash, or test timeout"). A full `make test` takes about 30 seconds. If it reports a crash or timeout, read `build/Logs/Test/*.xcresult` and the log before retrying, and retry at most once.
 - **`make run` quits the installed app too.** Open the normal one again when the testing is over.
 - **Never leave `SME_DEV_CARD=long` running unattended.** Nobody presses Wait, so 5 seconds later a real long break covers the screen. Use `waiting` or `tour`.
 - **Stop what you started.** One test build at most, and no log streams or capture loops left behind.
