@@ -12,28 +12,29 @@
 import Foundation
 
 enum BeforeBreakWaitingCopy {
-    // Written for people deep in focus who ignore plain reminders: each minute says something
-    // new, so the line is worth a glance, and none of it scolds. The arc runs from "sure, finish
-    // up" through making the stop easy (a good place to pause, a note to come back to) to a
-    // fair warning at minute 9. After the second Wait the card stops asking.
+    // Written for people deep in focus who ignore plain reminders. The lines never tell the
+    // reader what to do and never treat working as a fault: they give room, ask how the body
+    // is doing, and say plainly what the card will do next (minutes 5 and 9). Each minute says
+    // something new, so the line is worth a glance. After the second Wait the card goes quiet.
+    // Only long breaks offer Wait, so nothing here may imply a short break.
 
     /// Minutes 0 to 9 of waiting, in order. Fewer than ten entries leave the rest blank.
     static let byMinute: [L] = [
-        L("Sure, finish your thought first.", "Jasne, najpierw dokończ myśl."),
-        L("Look for a good place to pause.", "Poszukaj dobrego miejsca na pauzę."),
-        L("Note your next step so it's easy to come back.", "Zapisz następny krok, żeby łatwo wrócić."),
-        L("Your eyes have been on this screen a while.", "Twoje oczy od dłuższej chwili patrzą w ekran."),
+        L("No rush. This can wait for you.", "Bez pośpiechu. To może na ciebie poczekać."),
+        L("The break will be here when a good moment comes.", "Przerwa poczeka na dobry moment."),
+        L("How are your shoulders doing?", "Jak się mają twoje ramiona?"),
+        L("Your eyes have been working hard too.", "Twoje oczy też ciężko pracują."),
         L("Your work will still be here after the break.", "Praca poczeka tu na ciebie po przerwie."),
-        L("We'll ask again in 5 minutes.", "Zapytamy znowu za 5 minut."),
-        L("A stretch, a sip of water, then back to it.", "Przeciągnij się, napij wody i wracaj do pracy."),
-        L("Finish this bit, then give your eyes a rest.", "Skończ ten fragment i daj odpocząć oczom."),
-        L("Good time to save and step away.", "Dobry moment, żeby zapisać i wstać od biurka."),
+        L("We'll check in again in 5 minutes.", "Odezwiemy się znowu za 5 minut."),
+        L("A stretch and a sip of water might feel good.", "Przeciągnięcie się i łyk wody mogą dobrze zrobić."),
+        L("How's your energy right now?", "Ile masz teraz energii?"),
+        L("Rest is part of the work, too.", "Odpoczynek to też część pracy."),
         L("In a minute, we'll try to start your break again.", "Za minutę znów spróbujemy zacząć przerwę."),
     ]
     /// The countdown at 10 minutes.
-    static let countdownAgain: L? = L("Ten minutes have passed. Time for that break.", "Minęło 10 minut. Pora na tę przerwę.")
+    static let countdownAgain: L? = L("It's been 10 minutes. How about that break?", "Minęło 10 minut. Może teraz przerwa?")
     /// Everything after the second Wait.
-    static let afterTen: L? = L("No more nudges. It's your call from here.", "Już nie poganiamy. Decyzja należy do ciebie.")
+    static let afterTen: L? = L("We'll stay quiet now. The break is here when you want it.", "Już nie przeszkadzamy. Przerwa czeka, kiedy zechcesz.")
 
     /// The line for this moment, if any.
     static func line(for stage: WaitEscalation.Stage, waitedSecs: Int?) -> L? {
