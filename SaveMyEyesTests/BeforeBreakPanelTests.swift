@@ -63,4 +63,28 @@ final class BeforeBreakPanelTests: XCTestCase {
         let margin = BeforeBreakPanel.glowMargin
         XCTAssertEqual(panel.glowFrame, panel.frame.insetBy(dx: -margin, dy: -margin))
     }
+
+    func testAPressOnAButtonNeverMovesTheCard() throws {
+        guard let screen = NSScreen.main else { throw XCTSkip("no display") }
+        let panel = makePanel()
+        defer { panel.close() }
+        panel.show(on: screen)
+        settle()
+        let area = screen.visibleFrame
+        panel.setFrameOrigin(NSPoint(x: area.midX - 180, y: area.midY))
+        let origin = panel.frame.origin
+        let button = try XCTUnwrap(panel.chrome.buttonFrames.values.first)
+
+        // Pressed on a button, moved, let go: the drag gesture's last step is ignored.
+        panel.notePress(at: NSPoint(x: button.midX, y: panel.frame.height - button.midY))
+        panel.chrome.onDragChanged?(CGSize(width: 4, height: -3))
+        panel.chrome.onDragEnded?()
+        XCTAssertEqual(panel.frame.origin, origin)
+
+        // Pressed on the card itself (its top-left corner): the same step moves it.
+        panel.notePress(at: NSPoint(x: 5, y: panel.frame.height - 5))
+        panel.chrome.onDragChanged?(CGSize(width: 4, height: -3))
+        XCTAssertNotEqual(panel.frame.origin, origin)
+        panel.chrome.onDragEnded?()
+    }
 }

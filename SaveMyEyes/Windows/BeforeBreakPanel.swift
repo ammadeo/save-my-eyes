@@ -42,6 +42,8 @@ final class BeforeBreakPanel: NSPanel {
     private var movedByUser = false
     /// Mouse location and window origin when the current drag began.
     private var dragStart: (mouse: NSPoint, origin: NSPoint)?
+    /// The last press landed on a button: it is a click, whatever the mouse does before release.
+    private var pressedOnButton = false
     /// Runs the settle after a drag that ended past the limits.
     private var springTimer: Timer?
 
@@ -157,7 +159,21 @@ final class BeforeBreakPanel: NSPanel {
 
     // MARK: Dragging
 
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .leftMouseDown { notePress(at: event.locationInWindow) }
+        super.sendEvent(event)
+    }
+
+    /// Remember whether a press (in window coordinates) landed on a button. Letting go of a
+    /// button after moving the mouse hands the card's drag gesture one last step, which must
+    /// not move the card.
+    func notePress(at point: NSPoint) {
+        let inCard = CGPoint(x: point.x, y: frame.height - point.y)
+        pressedOnButton = chrome.buttonFrames.values.contains { $0.contains(inCard) }
+    }
+
     private func dragMoved(_ translation: CGSize) {
+        guard !pressedOnButton else { return }
         let mouse = NSEvent.mouseLocation
         if dragStart == nil {
             stopSpring()
@@ -177,6 +193,7 @@ final class BeforeBreakPanel: NSPanel {
     }
 
     private func dragEnded() {
+        guard !pressedOnButton else { return }
         let limits = dragLimits(at: NSEvent.mouseLocation)
         dragStart = nil
         // Back inside the limits, at the spot nearest to where it was let go.
