@@ -22,6 +22,7 @@ private enum T {
     static let statusWaiting = L("when you're ready", "wtedy, kiedy zechcesz")
     static let statusIn = L("in", "za")
     static let waitingPrefix = L("You've been waiting for", "Czekasz już")
+    static let underAMinute = L("under a minute", "niecałą minutę")
     static let autoStart = L("Time until the break starts", "Czas do rozpoczęcia przerwy")
 }
 
@@ -168,6 +169,7 @@ struct BeforeBreakView: View {
     ///                     message                               detail
     /// countdown           "Long break will start in 5 seconds"  -
     /// waiting, counting   the waiting message for this minute   "You've been waiting for …"
+    ///                                                           (from the first Wait on)
     /// countdown again     the message for the 10-minute mark    "Long break will start in …"
     private func lines(now: Date) -> (message: String, detail: Text?) {
         let stage = escalation.stage(at: now)
@@ -192,9 +194,11 @@ struct BeforeBreakView: View {
         }
     }
 
-    /// "2 minutes" once at least a minute has passed; refreshed by the minute.
+    /// From the first Wait: "under a minute", then "2 minutes", refreshed by the minute. Shown
+    /// from the press on, so the card grows once, with the new buttons, and not a minute later.
     private func waitingInfo(now: Date) -> String? {
-        guard let secs = escalation.waitedSecs(at: now), secs >= 60 else { return nil }
+        guard let secs = escalation.waitedSecs(at: now) else { return nil }
+        guard secs >= 60 else { return model.t(T.underAMinute) }
         let info = HumanDuration.formatted(seconds: secs / 60 * 60, lang: model.lang)
         // "Czekasz już minutę", not "1 minuta"; "1 godzinę", not "1 godzina".
         if model.lang == .pl, info.hasPrefix("1 minuta") { return "minutę" }
