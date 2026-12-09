@@ -7,8 +7,9 @@
 // The cursor says what a press would do: a pointing hand over a button, an open hand over
 // the rest of the card (it can be grabbed), a closed hand while dragging. The app is rarely
 // the active one while the card is up, so this cannot use cursor rects (key window only):
-// an always-active tracking area sets the cursor on every mouse move instead. macOS may
-// still show the active app's arrow; there is no public way to force a background cursor.
+// an always-active tracking area sets the cursor on every mouse move instead. macOS ignores
+// a cursor set by an app in the background unless the app opts in with the WindowServer's
+// "SetsCursorInBackground" connection property (private, the only way; see `BackgroundCursor`).
 
 import AppKit
 import SwiftUI
@@ -68,6 +69,7 @@ final class BeforeBreakPanel: NSPanel {
         }
         chrome.onDragChanged = { [weak self] in self?.dragMoved() }
         chrome.onDragEnded = { [weak self] in self?.dragEnded() }
+        BackgroundCursor.enable()
         contentView?.addTrackingArea(NSTrackingArea(
             rect: .zero,
             options: [.activeAlways, .mouseEnteredAndExited, .mouseMoved, .inVisibleRect],
@@ -76,7 +78,7 @@ final class BeforeBreakPanel: NSPanel {
     }
 
     private static func makeGlowWindow(chrome: BeforeBreakChrome) -> NSPanel {
-        let glow = NSPanel(
+        let glow = GlowPanel(
             contentRect: .zero,
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
@@ -188,5 +190,33 @@ final class BeforeBreakPanel: NSPanel {
         glow.close()
         super.close()
         callback?()
+    }
+}
+
+/// The glow's window. It reaches `glowMargin` past the card on every side, so with the card
+/// 12 pt under the menu bar its top sits above the work area. AppKit would push it down
+/// (`constrainFrameRect`), leaving the glow off-centre around the card: it stays where it is put.
+private final class GlowPanel: NSPanel {
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+}
+
+/// Lets this app set the cursor while another app is active, which the before-break card
+/// needs: it floats over whatever the user is working in without taking focus. Private
+/// WindowServer API, looked up at run time; if it is missing, the cursor stays an arrow.
+@MainActor
+enum BackgroundCursor {
+    private static var enabled = false
+
+    static func enable() {
+        guard !enabled else { return }
+        enabled = true
+        typealias DefaultConnection = @convention(c) () -> Int32
+        typealias SetProperty = @convention(c) (Int32, Int32, CFString, CFTypeRef) -> Int32
+        guard let handle = dlopen(nil, RTLD_NOW),
+              let connection = dlsym(handle, "_CGSDefaultConnection"),
+              let setProperty = dlsym(handle, "CGSSetConnectionProperty")
+        else { return }
+        let cid = unsafeBitCast(connection, to: DefaultConnection.self)()
+        _ = unsafeBitCast(setProperty, to: SetProperty.self)(cid, cid, "SetsCursorInBackground" as CFString, kCFBooleanTrue)
     }
 }

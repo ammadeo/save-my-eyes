@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 @testable import SaveMyEyes
 
@@ -22,11 +23,13 @@ final class BeforeBreakWaitingCopyTests: XCTestCase {
         }
     }
 
-    func testLinesFitTheCard() {
-        // About two lines of body text on the 360 pt card.
+    func testEveryLineFitsOneLineOfTheCard() {
+        // Measured in the card's body font, so the card never changes height.
+        let font = NSFont.systemFont(ofSize: 13)
+        func width(_ text: String) -> CGFloat { (text as NSString).size(withAttributes: [.font: font]).width }
         for line in all {
-            XCTAssertLessThanOrEqual(line.en.count, 60, line.en)
-            XCTAssertLessThanOrEqual(line.pl.count, 60, line.pl)
+            XCTAssertLessThanOrEqual(width(line.en), BeforeBreakWaitingCopy.maxWidth, line.en)
+            XCTAssertLessThanOrEqual(width(line.pl), BeforeBreakWaitingCopy.maxWidth, line.pl)
         }
     }
 

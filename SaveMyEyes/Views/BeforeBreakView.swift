@@ -12,13 +12,13 @@ import SwiftUI
 
 private enum T {
     // Polish is kept short: both buttons must fit the 360 pt card side by side.
-    static let start = L("start this break", "zacznij przerwę")
+    static let start = L("start long break", "zacznij długą przerwę")
     static let wait = L("wait", "zaczekaj")
     static let skip = L("skip", "pomiń")
     static let base = L("will start", "zacznie się")
-    static let statusWaiting = L("when you're ready", "wtedy, kiedy zechcesz")
     static let statusIn = L("in", "za")
     static let waitingPrefix = L("You've been waiting for", "Czekasz już")
+    static let underAMinute = L("under a minute", "niecałą minutę")
     static let autoStart = L("Time until the break starts", "Czas do rozpoczęcia przerwy")
 }
 
@@ -89,10 +89,13 @@ struct BeforeBreakView: View {
         let counting = escalation.stage(at: now).isCountdown
         let name = model.t(isLong ? Strings.breakLong : Strings.breakShort)
         let secsLeft = escalation.countdownSecsLeft(at: now) ?? Int(autoStartSecs)
-        let tail = counting
-            ? "\(model.t(T.statusIn)) \(HumanDuration.accusative(HumanDuration.formatted(seconds: secsLeft, lang: model.lang), lang: model.lang))"
-            : model.t(T.statusWaiting)
-        let status = "\(name) \(model.t(T.base)) \(tail)".capitalizedFirst
+        let tail = "\(model.t(T.statusIn)) \(HumanDuration.accusative(HumanDuration.formatted(seconds: secsLeft, lang: model.lang), lang: model.lang))"
+        // One line under the title: the waiting copy once the user has waited (it takes the
+        // place of the status), else "Long break will start in 5 seconds". Always exactly one
+        // line, so the card keeps its height as the copy changes each minute.
+        let message = BeforeBreakWaitingCopy.line(for: escalation.stage(at: now), waitedSecs: escalation.waitedSecs(at: now))
+            .map { model.t($0) }
+            ?? "\(name) \(model.t(T.base)) \(tail)".capitalizedFirst
 
         return HStack(alignment: .top, spacing: 12) {
             AppIconImage()
@@ -102,18 +105,17 @@ struct BeforeBreakView: View {
                 Text(model.t(Strings.title))
                     .font(.smeHeadline)
                     .accessibilityAddTraits(.isHeader)
-                Text(status)
+                Text(message)
+                    .lineLimit(1)
+                    // Every line is written to fit (BeforeBreakWaitingCopyTests); this only
+                    // guards a font or translation that runs long.
+                    .minimumScaleFactor(0.8)
                     .padding(.top, 2)
-                    .fixedSize(horizontal: false, vertical: true)
                 if let info = waitingInfo(now: now) {
                     (Text("\(model.t(T.waitingPrefix)) ") + Text(info).fontWeight(.medium))
                         .foregroundStyle(Theme.labelSecondary)
+                        .lineLimit(1)
                         .padding(.top, 2)
-                }
-                if let line = BeforeBreakWaitingCopy.line(for: escalation.stage(at: now), waitedSecs: escalation.waitedSecs(at: now)) {
-                    Text(model.t(line))
-                        .padding(.top, 6)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
                 HStack(spacing: 8) {
                     if let fraction = escalation.countdownFraction(at: now) {
@@ -149,9 +151,11 @@ struct BeforeBreakView: View {
         .padding(14)
     }
 
-    /// "2 minutes" once at least a minute has passed; refreshed by the minute.
+    /// From the first Wait: "under a minute", then "2 minutes", refreshed by the minute. Shown
+    /// from the press on, so the card grows once, with the new buttons, and not a minute later.
     private func waitingInfo(now: Date) -> String? {
-        guard let secs = escalation.waitedSecs(at: now), secs >= 60 else { return nil }
+        guard let secs = escalation.waitedSecs(at: now) else { return nil }
+        guard secs >= 60 else { return model.t(T.underAMinute) }
         let info = HumanDuration.formatted(seconds: secs / 60 * 60, lang: model.lang)
         // "Czekasz już minutę", not "1 minuta"; "1 godzinę", not "1 godzina".
         if model.lang == .pl, info.hasPrefix("1 minuta") { return "minutę" }
