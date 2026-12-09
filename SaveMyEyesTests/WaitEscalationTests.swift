@@ -76,3 +76,25 @@ final class WaitEscalationTests: XCTestCase {
         XCTAssertEqual(e.autoStartAt, at(607))
     }
 }
+
+/// Which waiting line the card asks `BeforeBreakWaitingCopy` for at each step.
+final class BeforeBreakWaitingCopyTests: XCTestCase {
+    func testFirstCountdownHasNoLine() {
+        let stage = WaitEscalation.Stage.countdown(from: Date(), again: false)
+        XCTAssertNil(BeforeBreakWaitingCopy.line(for: stage, waitedSecs: nil))
+    }
+
+    func testEachWaitingMinuteGetsItsOwnEntry() {
+        for (minute, expected) in BeforeBreakWaitingCopy.byMinute.enumerated() {
+            XCTAssertEqual(BeforeBreakWaitingCopy.line(for: .waiting, waitedSecs: minute * 60 + 30), expected)
+            XCTAssertEqual(BeforeBreakWaitingCopy.line(for: .glowing, waitedSecs: minute * 60 + 30), expected)
+        }
+        XCTAssertLessThanOrEqual(BeforeBreakWaitingCopy.byMinute.count, 10)
+    }
+
+    func testLaterStagesUseTheirOwnLines() {
+        let again = WaitEscalation.Stage.countdown(from: Date(), again: true)
+        XCTAssertEqual(BeforeBreakWaitingCopy.line(for: again, waitedSecs: 600), BeforeBreakWaitingCopy.countdownAgain)
+        XCTAssertEqual(BeforeBreakWaitingCopy.line(for: .counting, waitedSecs: 5_000), BeforeBreakWaitingCopy.afterTen)
+    }
+}

@@ -97,6 +97,11 @@ struct BeforeBreakView: View {
                         .foregroundStyle(Theme.labelSecondary)
                         .padding(.top, 2)
                 }
+                if let line = BeforeBreakWaitingCopy.line(for: escalation.stage(at: now), waitedSecs: escalation.waitedSecs(at: now)) {
+                    Text(model.t(line))
+                        .padding(.top, 6)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 HStack(spacing: 8) {
                     if let fraction = escalation.countdownFraction(at: now) {
                         GlassProgressBar(fraction: fraction, height: 4, label: model.t(T.autoStart), animated: !reduceMotion)
