@@ -74,7 +74,7 @@ final class BeforeBreakPanel: NSPanel {
         sizeObservation = host.observe(\.preferredContentSize, options: [.new]) { [weak self] _, _ in
             MainActor.assumeIsolated { self?.fit() }
         }
-        chrome.onDragChanged = { [weak self] in self?.dragMoved() }
+        chrome.onDragChanged = { [weak self] in self?.dragMoved($0) }
         chrome.onDragEnded = { [weak self] in self?.dragEnded() }
         chrome.onGlowChanged = { [weak self] glowing in self?.glowChanged(glowing) }
         chrome.onButtonFramesChanged = { [weak self] in self?.updateHover() }
@@ -157,11 +157,15 @@ final class BeforeBreakPanel: NSPanel {
 
     // MARK: Dragging
 
-    private func dragMoved() {
+    private func dragMoved(_ translation: CGSize) {
         let mouse = NSEvent.mouseLocation
         if dragStart == nil {
             stopSpring()
-            dragStart = (mouse, frame.origin)
+            // SwiftUI reports a drag only once it has gone a few points, so work back to where
+            // the press began, or the card would trail the pointer by that much. The window has
+            // not moved yet, so the translation is still true. SwiftUI's y points down, AppKit's up.
+            let pressed = NSPoint(x: mouse.x - translation.width, y: mouse.y + translation.height)
+            dragStart = (pressed, frame.origin)
             chrome.hoveredButton = nil
         }
         guard let start = dragStart else { return }

@@ -52,7 +52,8 @@ final class BeforeBreakChrome {
     @ObservationIgnored var onButtonFramesChanged: (() -> Void)?
     /// The glow is about to show (the panel puts its window in place first) or has ended.
     @ObservationIgnored var onGlowChanged: ((Bool) -> Void)?
-    @ObservationIgnored var onDragChanged: (() -> Void)?
+    /// Called with how far the drag has gone since the press, in the card's own axes.
+    @ObservationIgnored var onDragChanged: ((CGSize) -> Void)?
     @ObservationIgnored var onDragEnded: (() -> Void)?
 
     func setGlowing(_ glowing: Bool) {
@@ -99,7 +100,7 @@ struct BeforeBreakView: View {
         .contentShape(Rectangle())
         .gesture(
             DragGesture(minimumDistance: 3, coordinateSpace: .global)
-                .onChanged { _ in chrome.onDragChanged?() }
+                .onChanged { value in chrome.onDragChanged?(value.translation) }
                 .onEnded { _ in chrome.onDragEnded?() }
         )
         #if DEBUG
