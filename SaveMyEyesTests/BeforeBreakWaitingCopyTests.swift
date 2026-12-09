@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 @testable import SaveMyEyes
 
@@ -22,11 +23,15 @@ final class BeforeBreakWaitingCopyTests: XCTestCase {
         }
     }
 
-    func testLinesFitTheCard() {
-        // About two lines of body text on the 360 pt card.
+    func testEveryLineFitsOnOneLineOfTheCard() {
+        // The card is 360 pt wide with 14 pt padding, a 32 pt icon and 12 pt between icon and text.
+        let room: CGFloat = 360 - 2 * 14 - 32 - 12
+        let font = NSFont.systemFont(ofSize: 13)
         for line in all {
-            XCTAssertLessThanOrEqual(line.en.count, 60, line.en)
-            XCTAssertLessThanOrEqual(line.pl.count, 60, line.pl)
+            for text in [line.en, line.pl] {
+                let width = (text as NSString).size(withAttributes: [.font: font]).width
+                XCTAssertLessThanOrEqual(width, room, text)
+            }
         }
     }
 
