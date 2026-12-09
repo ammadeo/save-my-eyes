@@ -1,9 +1,11 @@
-// The before-break card, top-right of the primary display: "short break will start in 5
-// seconds" with a progress bar, Wait, then Skip / Start. Auto-starts after 5 s unless the
-// user waits. Port of ContentBeforeBreak.vue + BeforeBreakView.vue. No background: the
-// window paints the glass with 18 pt corners.
+// The before-break card, opening top-right of the primary display (the user can drag it
+// anywhere): "short break will start in 5 seconds" with a progress bar, Wait, then Skip /
+// Start. Auto-starts after 5 s unless the user waits; waiting escalates (`WaitEscalation`):
+// a light around the card after 1 minute, the countdown again after 10. No background: the
+// window paints the glass with 18 pt corners, and the light is a window behind it.
 
 import AppKit
+import Observation
 import SwiftUI
 
 private enum T {
@@ -18,44 +20,65 @@ private enum T {
     static let autoStart = L("Time until the break starts", "Czas do rozpoczęcia przerwy")
 }
 
+/// What the card shares with its window: whether the light around it is on, and the drag
+/// that moves it. The panel owns it; the view writes `glowing` and calls the drag hooks.
+@MainActor
+@Observable
+final class BeforeBreakChrome {
+    var glowing = false
+    @ObservationIgnored var onDragChanged: (() -> Void)?
+    @ObservationIgnored var onDragEnded: (() -> Void)?
+}
+
 struct BeforeBreakView: View {
     let model: AppModel
+    let chrome: BeforeBreakChrome
     var autoStartSecs: TimeInterval = 5
 
-    @State private var shownAt = Date()
-    @State private var waiting = false
-    @State private var waitingFrom: Date?
+    @State private var escalation: WaitEscalation
     @State private var started = false
-    @State private var pulse = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    init(model: AppModel, chrome: BeforeBreakChrome, autoStartSecs: TimeInterval = 5) {
+        self.model = model
+        self.chrome = chrome
+        self.autoStartSecs = autoStartSecs
+        _escalation = State(initialValue: WaitEscalation(shownAt: Date(), autoStartSecs: autoStartSecs))
+    }
+
     var body: some View {
-        TimelineView(.periodic(from: shownAt, by: 0.25)) { context in
+        TimelineView(.periodic(from: escalation.shownAt, by: 0.25)) { context in
             card(now: context.date)
+                .onChange(of: escalation.glows(at: context.date), initial: true) { _, glows in
+                    chrome.glowing = glows
+                }
         }
         .frame(width: 360)
         .fixedSize(horizontal: false, vertical: true)
-        .task {
-            try? await Task.sleep(for: .seconds(autoStartSecs))
-            if !waiting { start() }
-        }
-        .task(id: waiting) {
-            // After a minute of waiting the card breathes a faint sage tint over the glass.
-            guard waiting, !reduceMotion else { return }
-            try? await Task.sleep(for: .seconds(60))
-            guard !Task.isCancelled else { return }
-            withAnimation(.easeInOut(duration: 2.5).repeatForever(autoreverses: true)) { pulse = true }
+        // The whole card is a handle: drag it anywhere (the buttons still click).
+        .contentShape(Rectangle())
+        .gesture(
+            DragGesture(minimumDistance: 3, coordinateSpace: .global)
+                .onChanged { _ in chrome.onDragChanged?() }
+                .onEnded { _ in chrome.onDragEnded?() }
+        )
+        .task(id: escalation.autoStartAt) {
+            // Each countdown starts the break when it runs out, unless Wait moved it on.
+            guard let at = escalation.autoStartAt else { return }
+            try? await Task.sleep(for: .seconds(max(0, at.timeIntervalSinceNow)))
+            guard !Task.isCancelled, escalation.autoStartAt == at else { return }
+            start()
         }
     }
 
     private func card(now: Date) -> some View {
         let isLong = model.breakState.isLong
-        let elapsed = now.timeIntervalSince(shownAt)
-        let fraction = min(1, max(0, elapsed / autoStartSecs))
-        let secsLeft = max(1, Int((autoStartSecs - elapsed).rounded(.up)))
+        let counting = escalation.stage(at: now).isCountdown
         let name = model.t(isLong ? Strings.breakLong : Strings.breakShort)
-        let tail = waiting ? model.t(T.statusWaiting)
-            : "\(model.t(T.statusIn)) \(HumanDuration.accusative(HumanDuration.formatted(seconds: secsLeft, lang: model.lang), lang: model.lang))"
+        let secsLeft = escalation.countdownSecsLeft(at: now) ?? Int(autoStartSecs)
+        let tail = counting
+            ? "\(model.t(T.statusIn)) \(HumanDuration.accusative(HumanDuration.formatted(seconds: secsLeft, lang: model.lang), lang: model.lang))"
+            : model.t(T.statusWaiting)
         let status = "\(name) \(model.t(T.base)) \(tail)".capitalizedFirst
 
         return HStack(alignment: .top, spacing: 12) {
@@ -75,7 +98,7 @@ struct BeforeBreakView: View {
                         .padding(.top, 2)
                 }
                 HStack(spacing: 8) {
-                    if !waiting {
+                    if let fraction = escalation.countdownFraction(at: now) {
                         GlassProgressBar(fraction: fraction, height: 4, label: model.t(T.autoStart), animated: !reduceMotion)
                             .frame(maxWidth: .infinity)
                     } else {
@@ -83,10 +106,10 @@ struct BeforeBreakView: View {
                         Button { model.skipBreak() } label: { Text(model.t(T.skip).capitalizedFirst) }
                             .glassButton(.quiet)
                     }
-                    Button { onPrimary() } label: {
-                        Text((waiting ? model.t(T.start) : model.t(T.wait)).capitalizedFirst)
+                    Button { onPrimary(counting: counting) } label: {
+                        Text((counting ? model.t(T.wait) : model.t(T.start)).capitalizedFirst)
                     }
-                    .glassButton(waiting ? .primary : .quiet)
+                    .glassButton(counting ? .quiet : .primary)
                     .keyboardShortcut(.defaultAction)
                 }
                 .padding(.top, 12)
@@ -96,27 +119,20 @@ struct BeforeBreakView: View {
         .font(.smeBody)
         .foregroundStyle(Theme.label)
         .padding(14)
-        .background {
-            RoundedRectangle(cornerRadius: Theme.Radius.panel, style: .continuous)
-                .fill(Theme.accent.opacity(pulse ? 0.14 : 0))
-        }
     }
 
     /// "2 minutes" once at least a minute has passed; refreshed by the minute.
     private func waitingInfo(now: Date) -> String? {
-        guard let waitingFrom else { return nil }
-        let secs = Int(now.timeIntervalSince(waitingFrom))
-        guard secs >= 60 else { return nil }
+        guard let secs = escalation.waitedSecs(at: now), secs >= 60 else { return nil }
         let info = HumanDuration.formatted(seconds: secs / 60 * 60, lang: model.lang)
         // "Czekasz już minutę", not "1 minuta"; "1 godzinę", not "1 godzina".
         if model.lang == .pl, info.hasPrefix("1 minuta") { return "minutę" }
         return HumanDuration.accusative(info, lang: model.lang)
     }
 
-    private func onPrimary() {
-        if waiting { return start() }
-        waiting = true
-        waitingFrom = Date()
+    private func onPrimary(counting: Bool) {
+        guard counting else { return start() }
+        escalation.wait(at: Date())
     }
 
     private func start() {
