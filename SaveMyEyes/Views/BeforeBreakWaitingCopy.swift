@@ -22,7 +22,8 @@ enum BeforeBreakWaitingCopy {
     /// Minutes 0 to 9 of waiting, in order. Fewer than ten entries leave the rest blank.
     static let byMinute: [L] = [
         L("No rush, this can wait for you", "Bez pośpiechu, to może poczekać"),
-        L("The break will wait for a good moment", "Przerwa poczeka na dobry moment"),
+        // Minute 1 comes with the one glow: the moment to notice a minute has gone by, so it asks.
+        L("Would you like to start the long break now?", "Chcesz zacząć teraz długą przerwę?"),
         L("How are your shoulders doing?", "Jak się mają twoje ramiona?"),
         L("Your eyes have been working hard too", "Twoje oczy też ciężko pracują"),
         L("Your work will be here after the break", "Praca poczeka tu na ciebie po przerwie"),
