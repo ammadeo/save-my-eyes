@@ -3,6 +3,12 @@
 // every Space, glass with an 18 pt radius, sized to the SwiftUI content, never steals focus.
 // The user can drag it anywhere; each new card opens top-right again. Behind it, a
 // click-through child window holds the glow (`BeforeBreakGlow`) and moves with it.
+//
+// The cursor says what a press would do: a pointing hand over a button, an open hand over
+// the rest of the card (it can be grabbed), a closed hand while dragging. The app is rarely
+// the active one while the card is up, so this cannot use cursor rects (key window only):
+// an always-active tracking area sets the cursor on every mouse move instead. macOS may
+// still show the active app's arrow; there is no public way to force a background cursor.
 
 import AppKit
 import SwiftUI
@@ -16,8 +22,9 @@ final class BeforeBreakPanel: NSPanel {
     /// Fired once when the panel closes, for any reason.
     var onClose: (() -> Void)?
 
-    /// Room around the card for the glow to spread into.
-    static let glowMargin: CGFloat = 28
+    /// Room around the card for the glow to fade out in, well past where it ends
+    /// (`BeforeBreakGlow.reach`), so the glow window's straight edge never cuts it.
+    static let glowMargin: CGFloat = 40
 
     private let host: NSHostingController<BeforeBreakView>
     private let chrome: BeforeBreakChrome
@@ -61,6 +68,11 @@ final class BeforeBreakPanel: NSPanel {
         }
         chrome.onDragChanged = { [weak self] in self?.dragMoved() }
         chrome.onDragEnded = { [weak self] in self?.dragEnded() }
+        contentView?.addTrackingArea(NSTrackingArea(
+            rect: .zero,
+            options: [.activeAlways, .mouseEnteredAndExited, .mouseMoved, .inVisibleRect],
+            owner: self
+        ))
     }
 
     private static func makeGlowWindow(chrome: BeforeBreakChrome) -> NSPanel {
@@ -97,6 +109,25 @@ final class BeforeBreakPanel: NSPanel {
         placeGlow()
     }
 
+    // MARK: Cursor
+
+    override func mouseEntered(with event: NSEvent) { updateCursor() }
+    override func mouseMoved(with event: NSEvent) { updateCursor() }
+    override func mouseExited(with event: NSEvent) {
+        // A drag can outrun the card for a moment; keep the closed hand until it ends.
+        if dragStart == nil { NSCursor.arrow.set() }
+    }
+
+    private func updateCursor() {
+        guard dragStart == nil else { return NSCursor.closedHand.set() }
+        // The card's coordinates start top-left; the window's start bottom-left.
+        let mouse = mouseLocationOutsideOfEventStream
+        let inCard = CGPoint(x: mouse.x, y: frame.height - mouse.y)
+        guard CGRect(origin: .zero, size: frame.size).contains(inCard) else { return NSCursor.arrow.set() }
+        let overButton = chrome.buttonFrames.contains { $0.contains(inCard) }
+        (overButton ? NSCursor.pointingHand : NSCursor.openHand).set()
+    }
+
     // MARK: Dragging
 
     private func dragMoved() {
@@ -104,6 +135,7 @@ final class BeforeBreakPanel: NSPanel {
         if dragStart == nil { dragStart = (mouse, frame.origin) }
         guard let start = dragStart else { return }
         movedByUser = true
+        NSCursor.closedHand.set()
         setFrameOrigin(NSPoint(x: start.origin.x + mouse.x - start.mouse.x, y: start.origin.y + mouse.y - start.mouse.y))
     }
 
@@ -114,6 +146,7 @@ final class BeforeBreakPanel: NSPanel {
         let target: NSRect? = visible ? constrainFrameRect(frame, to: screen) : anchoredFrame(height: frame.height)
         if let target, target != frame { setFrame(target, display: true, animate: true) }
         if !visible { movedByUser = false }
+        updateCursor()
     }
 
     private func placeGlow() {
