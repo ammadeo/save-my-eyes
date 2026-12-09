@@ -2,7 +2,9 @@
 // sage glow just outside the card's rounded edge that breathes once, in over a second and
 // slowly out, and stays off afterwards. Drawn in its own click-through window behind the
 // card (`BeforeBreakPanel`), because the card's window is exactly the card and is filled by
-// glass. Only the opacity changes, so Reduce Motion gets the same single fade.
+// glass. That window is the card's frame grown by `margin` on every side, so the ring,
+// inset by `margin`, lies exactly on the card's edge. Only the opacity changes, so Reduce
+// Motion gets the same single fade.
 
 import SwiftUI
 
@@ -22,23 +24,13 @@ struct BeforeBreakGlow: View {
     /// The part of `WaitEscalation.glowSecs` spent fading in.
     private static let rise = 0.35
 
-    @State private var startedAt: Date?
-
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 60, paused: startedAt == nil)) { context in
+        TimelineView(.animation(minimumInterval: 1 / 60, paused: chrome.glowStartedAt == nil)) { context in
             ring
                 .opacity(opacity(at: context.date))
         }
-        .onChange(of: chrome.glowing) { _, glowing in
-            if glowing { startedAt = Date() }
-        }
-        .task(id: startedAt) {
-            // Stop redrawing once the glow has faded out.
-            guard startedAt != nil else { return }
-            try? await Task.sleep(for: .seconds(WaitEscalation.glowSecs + 0.2))
-            guard !Task.isCancelled else { return }
-            startedAt = nil
-        }
+        // The window may reach under the menu bar: lay out in all of it regardless.
+        .ignoresSafeArea()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -53,7 +45,7 @@ struct BeforeBreakGlow: View {
 
     /// 0 → 1 → 0 over `glowSecs`: a quick rise, a slow fall, both eased.
     private func opacity(at date: Date) -> Double {
-        guard let startedAt else { return 0 }
+        guard let startedAt = chrome.glowStartedAt else { return 0 }
         let t = date.timeIntervalSince(startedAt) / WaitEscalation.glowSecs
         guard t > 0, t < 1 else { return 0 }
         let x = t < Self.rise ? t / Self.rise : (1 - t) / (1 - Self.rise)

@@ -1,8 +1,10 @@
 // The before-break card, opening top-right of the primary display (the user can drag it
-// anywhere): "short break will start in 5 seconds" with a progress bar and one button. A
-// short break offers Skip. A long break offers Wait, then Skip / Start, and waiting
-// escalates (`WaitEscalation`): the waiting time counts up, one glow around the card at
-// 1 minute, the countdown again at 10. Auto-starts when a countdown runs out. No
+// anywhere). Under the title sits one line of text that never wraps, so the card keeps its
+// height: "Short break will start in 5 seconds" during the countdown, and for a long break
+// the waiting messages (`BeforeBreakWaitingCopy`) once the user pressed Wait. A short break
+// offers Skip. A long break offers Wait, then Skip / Start, and waiting escalates
+// (`WaitEscalation`): the waiting time counts up on a second line, one glow around the card
+// at 1 minute, the countdown again at 10. Auto-starts when a countdown runs out. No
 // background: the window paints the glass with 18 pt corners, and the glow is a window
 // behind it.
 
@@ -12,28 +14,39 @@ import SwiftUI
 
 private enum T {
     // Polish is kept short: both buttons must fit the 360 pt card side by side.
-    static let start = L("start this break", "zacznij przerwę")
+    static let start = L("start long break", "zacznij długą przerwę")
     static let wait = L("wait", "zaczekaj")
     static let skip = L("skip", "pomiń")
     static let base = L("will start", "zacznie się")
+    /// Only while a waiting stage has no message of its own in `BeforeBreakWaitingCopy`.
     static let statusWaiting = L("when you're ready", "wtedy, kiedy zechcesz")
     static let statusIn = L("in", "za")
     static let waitingPrefix = L("You've been waiting for", "Czekasz już")
     static let autoStart = L("Time until the break starts", "Czas do rozpoczęcia przerwy")
 }
 
-/// What the card shares with its window: whether the light around it is on, where its
-/// buttons are, and the drag that moves it. The panel owns it; the view writes `glowing` and
-/// `buttonFrames` and calls the drag hooks.
+/// What the card shares with its window: when the light around it came on, where its
+/// buttons are, and the drag that moves it. The panel owns it; the view calls `setGlowing`
+/// and the drag hooks and writes `buttonFrames`.
 @MainActor
 @Observable
 final class BeforeBreakChrome {
-    var glowing = false
+    /// When the glow began; `nil` while it is off. `BeforeBreakGlow` draws from this.
+    private(set) var glowStartedAt: Date?
     /// Where the card's buttons are, in the card's own coordinates (origin top-left): the
     /// panel shows a pointing hand over them and an open hand over the rest.
     @ObservationIgnored var buttonFrames: [CGRect] = []
+    /// The glow is about to show (the panel puts its window in place first) or has ended.
+    @ObservationIgnored var onGlowChanged: ((Bool) -> Void)?
     @ObservationIgnored var onDragChanged: (() -> Void)?
     @ObservationIgnored var onDragEnded: (() -> Void)?
+
+    func setGlowing(_ glowing: Bool) {
+        guard glowing != (glowStartedAt != nil) else { return }
+        if glowing { onGlowChanged?(true) }
+        glowStartedAt = glowing ? Date() : nil
+        if !glowing { onGlowChanged?(false) }
+    }
 }
 
 struct BeforeBreakView: View {
@@ -59,7 +72,7 @@ struct BeforeBreakView: View {
         TimelineView(.periodic(from: escalation.shownAt, by: 0.25)) { context in
             card(now: context.date)
                 .onChange(of: escalation.glows(at: context.date), initial: true) { _, glows in
-                    chrome.glowing = glows
+                    chrome.setGlowing(glows)
                 }
         }
         .frame(width: 360)
@@ -75,6 +88,14 @@ struct BeforeBreakView: View {
                 .onChanged { _ in chrome.onDragChanged?() }
                 .onEnded { _ in chrome.onDragEnded?() }
         )
+        #if DEBUG
+        .task {
+            // `SME_DEV_CARD=waiting` (dev aid): the card presses Wait by itself after a second.
+            guard ProcessInfo.processInfo.environment["SME_DEV_CARD"] == "waiting" else { return }
+            try? await Task.sleep(for: .seconds(1))
+            escalation.wait(at: Date())
+        }
+        #endif
         .task(id: escalation.autoStartAt) {
             // Each countdown starts the break when it runs out, unless Wait moved it on.
             guard let at = escalation.autoStartAt else { return }
@@ -87,12 +108,7 @@ struct BeforeBreakView: View {
     private func card(now: Date) -> some View {
         let isLong = model.breakState.isLong
         let counting = escalation.stage(at: now).isCountdown
-        let name = model.t(isLong ? Strings.breakLong : Strings.breakShort)
-        let secsLeft = escalation.countdownSecsLeft(at: now) ?? Int(autoStartSecs)
-        let tail = counting
-            ? "\(model.t(T.statusIn)) \(HumanDuration.accusative(HumanDuration.formatted(seconds: secsLeft, lang: model.lang), lang: model.lang))"
-            : model.t(T.statusWaiting)
-        let status = "\(name) \(model.t(T.base)) \(tail)".capitalizedFirst
+        let text = lines(now: now)
 
         return HStack(alignment: .top, spacing: 12) {
             AppIconImage()
@@ -102,18 +118,16 @@ struct BeforeBreakView: View {
                 Text(model.t(Strings.title))
                     .font(.smeHeadline)
                     .accessibilityAddTraits(.isHeader)
-                Text(status)
+                // Always one line, so the card does not change height as the message changes.
+                Text(text.message)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
                     .padding(.top, 2)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let info = waitingInfo(now: now) {
-                    (Text("\(model.t(T.waitingPrefix)) ") + Text(info).fontWeight(.medium))
-                        .foregroundStyle(Theme.labelSecondary)
+                if let detail = text.detail {
+                    detail
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                         .padding(.top, 2)
-                }
-                if let line = BeforeBreakWaitingCopy.line(for: escalation.stage(at: now), waitedSecs: escalation.waitedSecs(at: now)) {
-                    Text(model.t(line))
-                        .padding(.top, 6)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
                 HStack(spacing: 8) {
                     if let fraction = escalation.countdownFraction(at: now) {
@@ -147,6 +161,35 @@ struct BeforeBreakView: View {
         .font(.smeBody)
         .foregroundStyle(Theme.label)
         .padding(14)
+    }
+
+    /// The line under the title, and the smaller one below it when there is one.
+    ///
+    ///                     message                               detail
+    /// countdown           "Long break will start in 5 seconds"  -
+    /// waiting, counting   the waiting message for this minute   "You've been waiting for …"
+    /// countdown again     the message for the 10-minute mark    "Long break will start in …"
+    private func lines(now: Date) -> (message: String, detail: Text?) {
+        let stage = escalation.stage(at: now)
+        let name = model.t(model.breakState.isLong ? Strings.breakLong : Strings.breakShort)
+        let secsLeft = escalation.countdownSecsLeft(at: now) ?? Int(autoStartSecs)
+        let secs = HumanDuration.accusative(HumanDuration.formatted(seconds: secsLeft, lang: model.lang), lang: model.lang)
+        let startsIn = "\(name) \(model.t(T.base)) \(model.t(T.statusIn)) \(secs)".capitalizedFirst
+        let copy = BeforeBreakWaitingCopy.line(for: stage, waitedSecs: escalation.waitedSecs(at: now)).map(model.t)
+        let waited: Text? = waitingInfo(now: now).map { info in
+            (Text("\(model.t(T.waitingPrefix)) ") + Text(info).fontWeight(.medium))
+                .foregroundStyle(Theme.labelSecondary)
+        }
+
+        switch stage {
+        case .countdown(_, again: false):
+            return (startsIn, nil)
+        case .countdown(_, again: true):
+            guard let copy else { return (startsIn, waited) }
+            return (copy, Text(startsIn))
+        case .waiting, .counting:
+            return (copy ?? "\(name) \(model.t(T.base)) \(model.t(T.statusWaiting))".capitalizedFirst, waited)
+        }
     }
 
     /// "2 minutes" once at least a minute has passed; refreshed by the minute.
