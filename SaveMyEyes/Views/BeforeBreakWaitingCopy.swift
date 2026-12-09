@@ -42,7 +42,7 @@ enum BeforeBreakWaitingCopy {
         case .countdown(_, again: false): nil
         case .countdown(_, again: true): countdownAgain
         case .counting: afterTen
-        case .waiting, .glowing:
+        case .waiting:
             waitedSecs.flatMap { secs in
                 let minute = secs / 60
                 return byMinute.indices.contains(minute) ? byMinute[minute] : nil

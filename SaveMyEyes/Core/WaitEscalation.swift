@@ -1,26 +1,28 @@
-// How the before-break card escalates while the user keeps pressing Wait. People deep in
-// focus ignore a card that just sits there, so waiting gets louder in steps and then gives
-// up politely:
+// How the before-break card escalates while the user keeps pressing Wait (long breaks only:
+// a short break's countdown offers Skip instead). People deep in focus ignore a card that
+// just sits there, so waiting nudges in steps and then gives up politely:
 //
-//   countdown ──Wait──▶ waiting ──1 min──▶ glowing ──10 min──▶ countdown again
-//       │                                                         │       │
-//       └── 5 s ──▶ break starts ◀──────────── 5 s ───────────────┘     Wait
-//                                                                         ▼
-//                                                                     counting
+//   countdown ──Wait──▶ waiting ─ ─(glow once at 1 min)─ ─▶ ──10 min──▶ countdown again
+//       │                                                                 │       │
+//       └── 5 s ──▶ break starts ◀──────────────── 5 s ───────────────────┘     Wait
+//                                                                                 ▼
+//                                                                             counting
 //
 // - countdown: "starts in 5 seconds" with a progress bar; the break starts when it runs out.
-// - waiting: Skip / Start, and "You've been waiting for …" once a minute has passed.
-// - glowing: the same, with a light pulsing around the card's outside edge.
-// - countdown again: after 10 minutes of waiting, the 5 s countdown comes back (still
-//   glowing). Wait once more and the card stops escalating for good.
-// - counting: Skip / Start and the waiting time counting up, no glow, until dismissed.
+// - waiting: Skip / Start, and "You've been waiting for …" once a minute has passed. At one
+//   minute a light around the card's outside edge breathes once (`glowSecs`), then stays off.
+// - countdown again: after 10 minutes of waiting, the 5 s countdown comes back. Wait once
+//   more and the card stops escalating for good.
+// - counting: Skip / Start and the waiting time counting up until dismissed.
 //
 // Pure, so the steps can be unit-tested; `BeforeBreakView` shows them.
 
 import Foundation
 
 struct WaitEscalation: Equatable {
-    /// Seconds of waiting before the card starts to glow.
+    /// How long the one glow lasts, fade in to fade out.
+    static let glowSecs: TimeInterval = 3
+    /// Seconds of waiting before the card glows, once.
     static var glowAfter: TimeInterval { devSecs ?? 60 }
     /// Seconds of waiting before the countdown comes back.
     static var countdownAgainAfter: TimeInterval { (devSecs ?? 60) * 10 }
@@ -36,7 +38,6 @@ struct WaitEscalation: Equatable {
         /// The progress bar runs from `from` to the break. `again` after 10 minutes of waiting.
         case countdown(from: Date, again: Bool)
         case waiting
-        case glowing
         /// The second Wait: only the waiting time counts up from here on.
         case counting
 
@@ -67,15 +68,14 @@ struct WaitEscalation: Equatable {
         if waited >= countdownAgainAfter {
             return .countdown(from: waitedAt.addingTimeInterval(countdownAgainAfter), again: true)
         }
-        return waited >= glowAfter ? .glowing : .waiting
+        return .waiting
     }
 
-    /// The light around the card: while glowing and through the second countdown.
+    /// The light around the card: one glow of `glowSecs`, a minute into the first wait.
     func glows(at now: Date) -> Bool {
-        switch stage(at: now) {
-        case .glowing, .countdown(_, again: true): true
-        default: false
-        }
+        guard let waitedAt, waitedAgainAt == nil else { return false }
+        let waited = now.timeIntervalSince(waitedAt)
+        return waited >= glowAfter && waited < glowAfter + Self.glowSecs
     }
 
     /// When the break starts by itself, if nobody presses anything; `nil` once it never will.
