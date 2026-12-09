@@ -53,7 +53,7 @@ SME_DEV_EVERY_SECS=8 SME_DEV_OPEN_MENU=1 make run
 - `make dist` signs and notarizes the DMG by itself when a Developer ID certificate is on the Mac; otherwise it stays ad-hoc signed and downloads show "Apple could not verify" (see [Signing releases](#signing-releases)).
 - Settings are stored as JSON in `~/Library/Application Support/com.ammadeo.savemyeyes/settings.json` (`settings-dev.json` for debug builds), the same file the earlier Tauri build used.
 - Layout: `SaveMyEyes/<group>/<File>.swift`, with `Core` (settings, scheduler, break state, model), `Calendar` and `Devices` (the meeting pause sources), `Ideas` (break idea sets, sun rules), `Windows` (status item popover, before-break panel, break covers, glass material), `Views` (SwiftUI), `App` (entry, login item, notification) and `Resources`; tests in `SaveMyEyesTests/` (XCTest). A view used by only one parent carries its name as a prefix (`BreakView` → `BreakCountdownClock`, `BreakIdeaCard`; `MenuRootView` → `MenuMainPane`, `MenuCalendarAccessWarning`).
-- Design: [`PRODUCT.md`](PRODUCT.md) records what the app is for, [`DESIGN.md`](DESIGN.md) the visual system (sage on native Liquid Glass, system font, follows the macOS appearance). The history of the Electron → Tauri → Swift rewrites lives in git history (`docs/migration/`, removed with the Node-era files).
+- Design: [`PRODUCT.md`](PRODUCT.md) records what the app is for, [`docs/V2.md`](docs/V2.md) where it is heading, [`DESIGN.md`](DESIGN.md) the visual system (sage on native Liquid Glass, system font, follows the macOS appearance). The history of the Electron → Tauri → Swift rewrites lives in git history (`docs/migration/`, removed with the Node-era files).
 
 ### Signing releases
 
