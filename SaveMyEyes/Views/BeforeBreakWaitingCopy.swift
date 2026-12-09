@@ -12,12 +12,30 @@
 import Foundation
 
 enum BeforeBreakWaitingCopy {
+    // Written for people deep in focus who ignore plain reminders. The lines never tell the
+    // reader what to do and never treat working as a fault: they give room, ask how the body
+    // is doing, and say plainly what the card will do next (minutes 5 and 9). Each minute says
+    // something new, so the line is worth a glance. After the second Wait the card goes quiet.
+    // Only long breaks offer Wait, so nothing here may imply a short break. Every line must fit
+    // on one line of the card in both languages (the tests measure it), so the card keeps its height.
+
     /// Minutes 0 to 9 of waiting, in order. Fewer than ten entries leave the rest blank.
-    static let byMinute: [L] = []
+    static let byMinute: [L] = [
+        L("No rush, this can wait for you", "Bez pośpiechu, to może poczekać"),
+        L("The break will wait for a good moment", "Przerwa poczeka na dobry moment"),
+        L("How are your shoulders doing?", "Jak się mają twoje ramiona?"),
+        L("Your eyes have been working hard too", "Twoje oczy też ciężko pracują"),
+        L("Your work will be here after the break", "Praca poczeka tu na ciebie po przerwie"),
+        L("We'll check in again in 5 minutes", "Odezwiemy się znowu za 5 minut"),
+        L("A stretch and some water might feel good", "Ruch i łyk wody mogą dobrze zrobić"),
+        L("How's your energy right now?", "Ile masz teraz energii?"),
+        L("Rest is part of the work, too", "Odpoczynek to też część pracy"),
+        L("We'll try to start your break in a minute", "Za minutę spróbujemy zacząć przerwę"),
+    ]
     /// The countdown at 10 minutes.
-    static let countdownAgain: L? = nil
+    static let countdownAgain: L? = L("It's been 10 minutes. How about a break?", "Minęło 10 minut. Może teraz przerwa?")
     /// Everything after the second Wait.
-    static let afterTen: L? = nil
+    static let afterTen: L? = L("We'll stay quiet. The break is here for you", "Już nie przeszkadzamy. Przerwa poczeka")
 
     /// The line for this moment, if any.
     static func line(for stage: WaitEscalation.Stage, waitedSecs: Int?) -> L? {
