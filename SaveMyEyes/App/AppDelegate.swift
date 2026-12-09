@@ -55,6 +55,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         #if DEBUG
+        // Dev aid: `SME_DEV_CARD=long` opens the before-break card for a long break at startup;
+        // `waiting` also has the card press Wait by itself, and `tour` then walks through every
+        // waiting message (`BeforeBreakView`).
+        if let value = ProcessInfo.processInfo.environment["SME_DEV_CARD"], ["long", "waiting", "tour"].contains(value) {
+            Log.info("startup", "SME_DEV_CARD=\(value): a long break is due now")
+            model.setNextBreak(NextBreakOptions(inSecs: 0, forceType: .long))
+        }
         // Dev aid: open the menu at startup (no synthetic status-item clicks on macOS).
         // `SME_DEV_OPEN_MENU=1` / `settings` / `stop-protection`.
         if let value = ProcessInfo.processInfo.environment["SME_DEV_OPEN_MENU"], !value.isEmpty {
