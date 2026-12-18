@@ -3,14 +3,11 @@ import XCTest
 @testable import SaveMyEyes
 
 final class BeforeBreakWaitingCopyTests: XCTestCase {
-    private var all: [L] {
-        BeforeBreakWaitingCopy.byMinute + [BeforeBreakWaitingCopy.countdownAgain, BeforeBreakWaitingCopy.afterTen].compactMap { $0 }
-    }
+    private var all: [L] { BeforeBreakWaitingCopy.all }
 
-    func testOneLinePerMinuteUntilTheCountdownReturns() {
-        XCTAssertEqual(BeforeBreakWaitingCopy.byMinute.count, 10)
-        XCTAssertNotNil(BeforeBreakWaitingCopy.countdownAgain)
-        XCTAssertNotNil(BeforeBreakWaitingCopy.afterTen)
+    func testAMessageForEveryMinuteOfTheFirstTen() {
+        // The first minute, then at least nine more before anything repeats.
+        XCTAssertGreaterThanOrEqual(BeforeBreakWaitingCopy.cycle.count, 9)
     }
 
     func testEveryLineIsUniqueAndInBothLanguages() {
@@ -20,6 +17,16 @@ final class BeforeBreakWaitingCopyTests: XCTestCase {
             XCTAssertFalse(line.en.isEmpty)
             XCTAssertFalse(line.pl.isEmpty)
             XCTAssertNotEqual(line.en, line.pl)
+        }
+    }
+
+    func testCycleLinesNeverMentionAMomentInTime() {
+        // They come back round, so "in 5 minutes" or "soon" would stop being true.
+        let words = ["minute", "minut", "second", "sekund", "soon", "wkrótce", "again", "znowu"]
+        for line in BeforeBreakWaitingCopy.cycle {
+            for text in [line.en, line.pl] {
+                for word in words { XCTAssertFalse(text.lowercased().contains(word), text) }
+            }
         }
     }
 
@@ -33,14 +40,5 @@ final class BeforeBreakWaitingCopyTests: XCTestCase {
                 XCTAssertLessThanOrEqual(width, room, text)
             }
         }
-    }
-
-    func testStagesPickTheirLine() {
-        let copy = BeforeBreakWaitingCopy.self
-        XCTAssertNil(copy.line(for: .countdown(from: Date(), again: false), waitedSecs: nil))
-        XCTAssertEqual(copy.line(for: .waiting, waitedSecs: 0), copy.byMinute[0])
-        XCTAssertEqual(copy.line(for: .waiting, waitedSecs: 9 * 60 + 59), copy.byMinute[9])
-        XCTAssertEqual(copy.line(for: .countdown(from: Date(), again: true), waitedSecs: 600), copy.countdownAgain)
-        XCTAssertEqual(copy.line(for: .counting, waitedSecs: 1200), copy.afterTen)
     }
 }

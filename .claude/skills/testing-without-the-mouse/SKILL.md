@@ -1,6 +1,6 @@
 ---
 name: testing-without-the-mouse
-description: Check a change to Save My Eyes fast on a Mac that someone is using, without ever moving or clicking their mouse. Use when testing, verifying or screenshotting app behaviour (windows, drags, presses, hovers, glows, card states, timings, copy that must fit), when about to run make test, and whenever a check seems to need a click, a drag or a synthetic mouse event.
+description: Check a change to Save My Eyes fast on a Mac that someone is using, without ever moving or clicking their mouse. Use when testing, verifying or screenshotting app behaviour (windows, drags, presses, hovers, card states, timings, copy that must fit), when about to run make test, and whenever a check seems to need a click, a drag or a synthetic mouse event.
 ---
 
 # Testing without the mouse
@@ -13,7 +13,7 @@ The Mac this runs on is usually someone's desk, in use. **A check never moves or
 | --- | --- | --- |
 | Is a rule right? (timings, limits, copy fits one line) | 1. A unit test on the pure type, with the time passed in | seconds |
 | Is a window in the right place or the right size? | 2. A panel test on the real window | seconds |
-| Does a drag, press or glow do the right thing? | 2. A panel test that calls the hook the gesture calls | seconds |
+| Does a drag or press do the right thing? | 2. A panel test that calls the hook the gesture calls | seconds |
 | What does every state look like? | 3. A dev tour plus region screenshots | under a minute |
 | Did something happen in the running app, and when? | 4. The log | live |
 | Does it feel right in the hand? | 5. The person, by hand | their call |
@@ -29,7 +29,7 @@ A bug found by hand becomes a test of kind 1 or 2 before it is fixed.
 
 Behaviour that depends on time or geometry lives in small types with no clock and no window, so a test can ask about any moment at once. New behaviour of this kind goes into such a type first, and the view only draws it. Examples to copy:
 
-- `WaitEscalation` (what the before-break card does after 0 s, 60 s, 10 minutes): `WaitEscalationTests`
+- `WaitEscalation` (what the before-break card does before and after Wait): `WaitEscalationTests`
 - `CardDragRules` and `SpringBack` (how far the card may go, how it resists, how it settles): `CardDragRulesTests`
 - `BeforeBreakWaitingCopy` (each message measured against the card's text column, so it never wraps): `BeforeBreakWaitingCopyTests`
 
@@ -42,7 +42,6 @@ For checks on the model itself, build `AppModel(settingsURL:calendar:devices:)` 
 ```swift
 panel.show(on: screen)
 RunLoop.main.run(until: Date().addingTimeInterval(0.3))        // let SwiftUI lay it out
-panel.chrome.setGlowing(true)                                   // the 1-minute glow
 panel.notePress(at: pointInWindow)                              // a mouse down, here
 panel.chrome.onDragChanged?(CGSize(width: 4, height: -3))       // the drag moved this far
 panel.chrome.onDragEnded?()                                     // let go
@@ -61,8 +60,7 @@ SME_DEV_CARD=tour make run
 ```
 
 - `SME_DEV_CARD=waiting` opens the long-break card and presses Wait by itself after a second.
-- `SME_DEV_CARD=tour` then shows every waiting message, one waiting minute every 3 seconds, the countdown at 10 minutes and the quiet state after: all 13 states in well under a minute.
-- `SME_DEV_WAIT_SECS=20` shortens the real timings instead (glow after 20 s of waiting, countdown again after 200 s).
+- `SME_DEV_CARD=tour` then shows every waiting message, one waiting minute every 3 seconds, once round the cycle and on to its first line again: all 12 states in well under a minute.
 
 Capture only the card's rectangle, silently, then compare the pictures (same height in every state, nothing cut off or wrapped):
 
@@ -76,7 +74,7 @@ A state that is slow to reach gets a dev aid like these (in `#if DEBUG`, see the
 
 ## 4. The log
 
-The app logs what it does with windows, for example `glow at (…) around the card at (…)`. Debug builds also print these lines to stderr.
+The app logs what it does with windows, for example `before-break opened at (…)`. Debug builds also print these lines to stderr.
 
 ```bash
 log stream --level info --predicate 'subsystem == "com.ammadeo.savemyeyes"'
