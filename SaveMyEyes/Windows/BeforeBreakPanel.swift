@@ -3,12 +3,6 @@
 // every Space, glass with an 18 pt radius, sized to the SwiftUI content, never steals focus.
 // The user can drag it anywhere; each new card opens top-right again.
 //
-// The glow (`BeforeBreakGlow`) is a second, click-through window: the card's frame grown by
-// `glowMargin` on every side, ordered just below the card. It is on screen only while it
-// glows and is put in place by `placeGlow()` right before, and again whenever the card moves
-// or resizes meanwhile. It is not a child window: AppKit moves those on its own when the
-// parent resizes, which left the glow off the card.
-//
 // Dragging follows `CardDragRules`: the card resists being pulled past 12 pt from the edge
 // of the work area and springs back there on release, staying where the user left it
 // otherwise. The cursor stays the system arrow, as over any floating window of an app in
@@ -28,13 +22,8 @@ final class BeforeBreakPanel: NSPanel {
     /// Fired once when the panel closes, for any reason.
     var onClose: (() -> Void)?
 
-    /// Room around the card for the glow to fade out in, well past where it ends
-    /// (`BeforeBreakGlow.reach`), so the glow window's straight edge never cuts it.
-    static let glowMargin: CGFloat = 40
-
     private let host: NSHostingController<BeforeBreakView>
     let chrome: BeforeBreakChrome
-    private let glow: NSPanel
     private var sizeObservation: NSKeyValueObservation?
     private var anchorScreen: NSScreen?
     /// Set once the user dragged the card: from then on it keeps its top-left corner where
@@ -51,7 +40,6 @@ final class BeforeBreakPanel: NSPanel {
         let chrome = BeforeBreakChrome()
         self.chrome = chrome
         host = NSHostingController(rootView: BeforeBreakView(model: model, chrome: chrome))
-        glow = Self.makeGlowWindow(chrome: chrome)
         host.sizingOptions = [.preferredContentSize]
         super.init(
             contentRect: NSRect(x: 0, y: 0, width: Self.width, height: 100),
@@ -78,36 +66,12 @@ final class BeforeBreakPanel: NSPanel {
         }
         chrome.onDragChanged = { [weak self] in self?.dragMoved($0) }
         chrome.onDragEnded = { [weak self] in self?.dragEnded() }
-        chrome.onGlowChanged = { [weak self] glowing in self?.glowChanged(glowing) }
         chrome.onButtonFramesChanged = { [weak self] in self?.updateHover() }
         contentView?.addTrackingArea(NSTrackingArea(
             rect: .zero,
             options: [.activeAlways, .mouseEnteredAndExited, .mouseMoved, .inVisibleRect],
             owner: self
         ))
-    }
-
-    private static func makeGlowWindow(chrome: BeforeBreakChrome) -> NSPanel {
-        let glow = GlowWindow(
-            contentRect: .zero,
-            styleMask: [.borderless, .nonactivatingPanel],
-            backing: .buffered,
-            defer: false
-        )
-        glow.isReleasedWhenClosed = false
-        glow.isOpaque = false
-        glow.backgroundColor = .clear
-        glow.hasShadow = false
-        glow.level = .floating
-        glow.ignoresMouseEvents = true
-        glow.hidesOnDeactivate = false
-        glow.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-        let view = NSHostingView(rootView: BeforeBreakGlow(chrome: chrome, margin: glowMargin, cornerRadius: cornerRadius))
-        // Fill the window exactly: no sizing of its own, no safe-area inset under the menu bar.
-        view.sizingOptions = []
-        view.safeAreaRegions = []
-        glow.contentView = view
-        return glow
     }
 
     override var canBecomeKey: Bool { true }
@@ -121,25 +85,6 @@ final class BeforeBreakPanel: NSPanel {
         anchorScreen = screen
         fit()
         orderFrontRegardless()
-    }
-
-    // MARK: Glow
-
-    /// Where the glow's window is, and whether it is showing (for the tests).
-    var glowFrame: NSRect { glow.frame }
-    var glowIsOnScreen: Bool { glow.isVisible }
-
-    /// The glow window on screen for as long as the glow lasts, exactly around the card.
-    private func glowChanged(_ glowing: Bool) {
-        guard glowing else { return glow.orderOut(nil) }
-        placeGlow()
-        glow.order(.below, relativeTo: windowNumber)
-        Log.info("windows", "glow at \(glow.frame) around the card at \(frame)")
-    }
-
-    private func placeGlow() {
-        let target = frame.insetBy(dx: -Self.glowMargin, dy: -Self.glowMargin)
-        if glow.frame != target { glow.setFrame(target, display: true) }
     }
 
     // MARK: Hover
@@ -189,7 +134,6 @@ final class BeforeBreakPanel: NSPanel {
         let asked = NSPoint(x: start.origin.x + mouse.x - start.mouse.x, y: start.origin.y + mouse.y - start.mouse.y)
         // Past the limits the card follows less and less.
         setFrameOrigin(dragLimits(at: mouse).map { CardDragRules.rubberBanded(asked, in: $0) } ?? asked)
-        placeGlow()
     }
 
     private func dragEnded() {
@@ -213,8 +157,7 @@ final class BeforeBreakPanel: NSPanel {
         stopSpring()
         guard target != frame.origin else { return }
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
-            setFrameOrigin(target)
-            return placeGlow()
+            return setFrameOrigin(target)
         }
         let spring = SpringBack(from: frame.origin, to: target)
         let began = Date()
@@ -223,7 +166,6 @@ final class BeforeBreakPanel: NSPanel {
                 guard let self else { return }
                 let t = Date().timeIntervalSince(began)
                 self.setFrameOrigin(t < spring.duration ? spring.position(at: t) : target)
-                self.placeGlow()
                 if t >= spring.duration { self.stopSpring() }
             }
         }
@@ -245,7 +187,6 @@ final class BeforeBreakPanel: NSPanel {
         guard let next, next != frame else { return }
         setFrame(next, display: true)
         invalidateShadow()
-        placeGlow()
     }
 
     /// Where the user left it: the same top-left corner, growing downwards, kept inside the
@@ -276,19 +217,9 @@ final class BeforeBreakPanel: NSPanel {
         sizeObservation = nil
         chrome.onDragChanged = nil
         chrome.onDragEnded = nil
-        chrome.onGlowChanged = nil
         chrome.onButtonFramesChanged = nil
         stopSpring()
-        glow.close()
         super.close()
         callback?()
     }
-}
-
-/// The glow's window goes exactly where the card puts it, also under the menu bar, and never
-/// takes part in focus.
-private final class GlowWindow: NSPanel {
-    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
-    override var canBecomeKey: Bool { false }
-    override var canBecomeMain: Bool { false }
 }

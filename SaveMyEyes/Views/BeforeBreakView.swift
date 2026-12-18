@@ -2,12 +2,11 @@
 // anywhere on a display by any part that is not a button). Under the title sits one line of
 // text that never wraps: "Short break will start in 5 seconds" during the countdown, and for
 // a long break the waiting messages (`BeforeBreakWaitingCopy`) once the user pressed Wait. A
-// short break offers Skip. A long break offers Wait, then Skip / Start, and waiting
-// escalates (`WaitEscalation`): from 1 minute the waiting time counts up on a second line
-// (its space is held from the start, so a long break's card never changes height), one glow
-// around the card at 1 minute, the countdown again at 10. Auto-starts when a countdown runs
-// out. No background: the window paints the glass with 18 pt corners, and the glow is a
-// window behind it.
+// short break offers Skip. A long break offers Wait, then Skip / Start (`WaitEscalation`):
+// from 1 minute the waiting time counts up on a second line (its space is held from the
+// start, so a long break's card never changes height). Auto-starts only when the first
+// countdown runs out; once the user waits, the break starts when they press Start. No
+// background: the window paints the glass with 18 pt corners.
 
 import AppKit
 import Observation
@@ -33,14 +32,12 @@ enum BeforeBreakButton: Hashable {
     case primary
 }
 
-/// What the card shares with its window: when the light around it came on, where its
-/// buttons are and which one the mouse is over, and the drag that moves it. The panel owns
-/// it; the view calls `setGlowing` and the drag hooks and writes `buttonFrames`.
+/// What the card shares with its window: where its buttons are and which one the mouse is
+/// over, and the drag that moves it. The panel owns it; the view calls the drag hooks and
+/// writes `buttonFrames`.
 @MainActor
 @Observable
 final class BeforeBreakChrome {
-    /// When the glow began; `nil` while it is off. `BeforeBreakGlow` draws from this.
-    private(set) var glowStartedAt: Date?
     /// The button under the mouse, which the card lights up. Set by the panel: hover events
     /// do not reach a view of an app in the background by themselves.
     var hoveredButton: BeforeBreakButton?
@@ -50,18 +47,9 @@ final class BeforeBreakChrome {
     }
     /// The buttons changed or moved (the mouse may now be over another one).
     @ObservationIgnored var onButtonFramesChanged: (() -> Void)?
-    /// The glow is about to show (the panel puts its window in place first) or has ended.
-    @ObservationIgnored var onGlowChanged: ((Bool) -> Void)?
     /// Called with how far the drag has gone since the press, in the card's own axes.
     @ObservationIgnored var onDragChanged: ((CGSize) -> Void)?
     @ObservationIgnored var onDragEnded: (() -> Void)?
-
-    func setGlowing(_ glowing: Bool) {
-        guard glowing != (glowStartedAt != nil) else { return }
-        if glowing { onGlowChanged?(true) }
-        glowStartedAt = glowing ? Date() : nil
-        if !glowing { onGlowChanged?(false) }
-    }
 }
 
 struct BeforeBreakView: View {
@@ -86,9 +74,6 @@ struct BeforeBreakView: View {
     var body: some View {
         TimelineView(.periodic(from: escalation.shownAt, by: 0.25)) { context in
             card(now: context.date)
-                .onChange(of: escalation.glows(at: context.date), initial: true) { _, glows in
-                    chrome.setGlowing(glows)
-                }
         }
         .frame(width: 360)
         .fixedSize(horizontal: false, vertical: true)
@@ -107,22 +92,20 @@ struct BeforeBreakView: View {
         .task {
             // `SME_DEV_CARD=waiting` (dev aid): the card presses Wait by itself after a second.
             // `tour` then walks through every waiting message: a waiting minute passes every
-            // 3 s, the countdown returns at "10 minutes", and 3 s later Wait is pressed again.
+            // 3 s, once round the cycle and on to its first line again.
             let mode = ProcessInfo.processInfo.environment["SME_DEV_CARD"]
             guard mode == "waiting" || mode == "tour" else { return }
             try? await Task.sleep(for: .seconds(1))
             escalation.wait(at: Date())
             guard mode == "tour" else { return }
-            for _ in 1...10 {
+            for _ in 0...BeforeBreakWaitingCopy.cycle.count {
                 try? await Task.sleep(for: .seconds(3))
                 escalation.skipAhead(57)
             }
-            try? await Task.sleep(for: .seconds(3))
-            escalation.wait(at: Date())
         }
         #endif
         .task(id: escalation.autoStartAt) {
-            // Each countdown starts the break when it runs out, unless Wait moved it on.
+            // The countdown starts the break when it runs out, unless Wait was pressed.
             guard let at = escalation.autoStartAt else { return }
             try? await Task.sleep(for: .seconds(max(0, at.timeIntervalSinceNow)))
             guard !Task.isCancelled, escalation.autoStartAt == at else { return }
@@ -193,11 +176,10 @@ struct BeforeBreakView: View {
 
     /// The line under the title, and the smaller one below it when there is one.
     ///
-    ///                     message                               detail
-    /// countdown           "Long break will start in 5 seconds"  -
-    /// waiting, counting   the waiting message for this minute   "You've been waiting for …"
-    ///                                                           (from 1 minute on)
-    /// countdown again     the message for the 10-minute mark    "Long break will start in …"
+    ///             message                               detail
+    /// countdown   "Long break will start in 5 seconds"  -
+    /// waiting     the waiting message for this minute   "You've been waiting for …"
+    ///                                                   (from 1 minute on)
     private func lines(now: Date) -> (message: String, detail: Text?) {
         let stage = escalation.stage(at: now)
         let name = model.t(model.breakState.isLong ? Strings.breakLong : Strings.breakShort)
@@ -211,12 +193,9 @@ struct BeforeBreakView: View {
         }
 
         switch stage {
-        case .countdown(_, again: false):
+        case .countdown:
             return (startsIn, nil)
-        case .countdown(_, again: true):
-            guard let copy else { return (startsIn, waited) }
-            return (copy, Text(startsIn))
-        case .waiting, .counting:
+        case .waiting:
             return (copy ?? "\(name) \(model.t(T.base)) \(model.t(T.statusWaiting))".capitalizedFirst, waited)
         }
     }

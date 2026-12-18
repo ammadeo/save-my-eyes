@@ -1,103 +1,77 @@
 import XCTest
 @testable import SaveMyEyes
 
-/// The before-break card's steps while the user keeps waiting: countdown, waiting, glowing
-/// once at a minute, the countdown again after ten, then quiet counting.
+/// The before-break card's steps: the countdown, then waiting for as long as the user likes.
 final class WaitEscalationTests: XCTestCase {
     private let t0 = Date(timeIntervalSinceReferenceDate: 1_000_000)
 
-    private func make() -> WaitEscalation {
-        var e = WaitEscalation(shownAt: t0, autoStartSecs: 5)
-        e.glowAfter = 60
-        e.countdownAgainAfter = 600
-        return e
-    }
+    private func make() -> WaitEscalation { WaitEscalation(shownAt: t0, autoStartSecs: 5) }
 
     private func at(_ secs: TimeInterval) -> Date { t0.addingTimeInterval(secs) }
 
-    func testFirstCountdownStartsTheBreakAfterFiveSeconds() {
+    func testCountdownStartsTheBreakAfterFiveSeconds() {
         let e = make()
-        XCTAssertEqual(e.stage(at: at(0)), .countdown(from: t0, again: false))
+        XCTAssertEqual(e.stage(at: at(0)), .countdown(from: t0))
         XCTAssertEqual(e.autoStartAt, at(5))
         XCTAssertEqual(e.countdownSecsLeft(at: at(0)), 5)
         XCTAssertEqual(e.countdownSecsLeft(at: at(4.5)), 1)
         XCTAssertEqual(e.countdownFraction(at: at(2.5)), 0.5)
-        XCTAssertFalse(e.glows(at: at(3)))
         XCTAssertNil(e.waitedSecs(at: at(3)))
     }
 
-    func testWaitingGlowsOnceAtOneMinute() {
+    func testWaitingNeverStartsTheBreakByItself() {
         var e = make()
         e.wait(at: at(2))
-        XCTAssertEqual(e.stage(at: at(2)), .waiting)
-        XCTAssertFalse(e.glows(at: at(61.9)))
-        XCTAssertTrue(e.glows(at: at(62)))
-        XCTAssertTrue(e.glows(at: at(62 + WaitEscalation.glowSecs - 0.1)))
-        // One glow, then off for the rest of the wait.
-        for secs in [62 + WaitEscalation.glowSecs, 120, 300, 601] {
-            XCTAssertFalse(e.glows(at: at(secs)))
-            XCTAssertEqual(e.stage(at: at(secs)), .waiting)
-        }
-        XCTAssertNil(e.countdownFraction(at: at(62)))
-        XCTAssertEqual(e.waitedSecs(at: at(122)), 120)
-    }
-
-    func testCountdownComesBackAfterTenMinutesWithoutGlow() {
-        var e = make()
-        e.wait(at: at(2))
-        let back = at(602)
-        XCTAssertEqual(e.stage(at: at(601)), .waiting)
-        XCTAssertEqual(e.stage(at: back), .countdown(from: back, again: true))
-        XCTAssertFalse(e.glows(at: at(603)))
-        XCTAssertEqual(e.countdownSecsLeft(at: at(603)), 4)
-        // Nobody answers: the break starts when that countdown runs out.
-        XCTAssertEqual(e.autoStartAt, at(607))
-        // The waiting time keeps counting through it.
-        XCTAssertEqual(e.waitedSecs(at: at(603)), 601)
-    }
-
-    func testSecondWaitCountsQuietlyForever() {
-        var e = make()
-        e.wait(at: at(2))
-        e.wait(at: at(604))
-        XCTAssertEqual(e.stage(at: at(604)), .counting)
         XCTAssertNil(e.autoStartAt)
-        for secs in [604.0, 700, 3_600, 86_400] {
-            XCTAssertEqual(e.stage(at: at(secs)), .counting)
-            XCTAssertFalse(e.glows(at: at(secs)))
+        // Past the old 10-minute mark and far beyond, still just waiting.
+        for secs in [2.0, 62, 601, 602, 607, 3_600, 86_400] {
+            XCTAssertEqual(e.stage(at: at(secs)), .waiting)
+            XCTAssertNil(e.countdownFraction(at: at(secs)))
+            XCTAssertNil(e.countdownSecsLeft(at: at(secs)))
         }
+        XCTAssertEqual(e.waitedSecs(at: at(122)), 120)
         XCTAssertEqual(e.waitedSecs(at: at(1_202)), 1_200)
     }
 
-    func testWaitOutsideACountdownDoesNothing() {
+    func testWaitWhileWaitingDoesNothing() {
         var e = make()
         e.wait(at: at(2))
         let waiting = e
         // Pressing Wait while waiting (the button is Start there) changes nothing.
         e.wait(at: at(30))
-        e.wait(at: at(300))
+        e.wait(at: at(900))
         XCTAssertEqual(e, waiting)
-        XCTAssertEqual(e.autoStartAt, at(607))
+        XCTAssertNil(e.autoStartAt)
     }
 }
 
 /// Which waiting line the card asks `BeforeBreakWaitingCopy` for at each step.
 final class WaitingCopyHookTests: XCTestCase {
-    func testFirstCountdownHasNoLine() {
-        let stage = WaitEscalation.Stage.countdown(from: Date(), again: false)
-        XCTAssertNil(BeforeBreakWaitingCopy.line(for: stage, waitedSecs: nil))
+    private let copy = BeforeBreakWaitingCopy.self
+
+    func testCountdownHasNoLine() {
+        XCTAssertNil(copy.line(for: .countdown(from: Date()), waitedSecs: nil))
     }
 
-    func testEachWaitingMinuteGetsItsOwnEntry() {
-        for (minute, expected) in BeforeBreakWaitingCopy.byMinute.enumerated() {
-            XCTAssertEqual(BeforeBreakWaitingCopy.line(for: .waiting, waitedSecs: minute * 60 + 30), expected)
+    func testFirstMinuteHasItsOwnLine() {
+        XCTAssertEqual(copy.line(for: .waiting, waitedSecs: 0), copy.firstMinute)
+        XCTAssertEqual(copy.line(for: .waiting, waitedSecs: 59), copy.firstMinute)
+    }
+
+    func testEachLaterMinuteGetsTheNextCycleLine() {
+        for (i, expected) in copy.cycle.enumerated() {
+            XCTAssertEqual(copy.line(for: .waiting, waitedSecs: (i + 1) * 60 + 30), expected)
         }
-        XCTAssertLessThanOrEqual(BeforeBreakWaitingCopy.byMinute.count, 10)
     }
 
-    func testLaterStagesUseTheirOwnLines() {
-        let again = WaitEscalation.Stage.countdown(from: Date(), again: true)
-        XCTAssertEqual(BeforeBreakWaitingCopy.line(for: again, waitedSecs: 600), BeforeBreakWaitingCopy.countdownAgain)
-        XCTAssertEqual(BeforeBreakWaitingCopy.line(for: .counting, waitedSecs: 5_000), BeforeBreakWaitingCopy.afterTen)
+    func testTheCycleKeepsGoingAfterTenMinutesWithoutTheFirstMinuteLine() {
+        let n = copy.cycle.count
+        // One minute after the last cycle line, the cycle starts over.
+        XCTAssertEqual(copy.line(for: .waiting, waitedSecs: (n + 1) * 60), copy.cycle[0])
+        for minute in 10...200 {
+            let line = copy.line(for: .waiting, waitedSecs: minute * 60)
+            XCTAssertEqual(line, copy.cycle[(minute - 1) % n])
+            XCTAssertNotEqual(line, copy.firstMinute)
+        }
     }
 }
