@@ -5,7 +5,7 @@
 import Foundation
 
 private enum T {
-    static let next = L("Your next break starts after this event ends", "Następna przerwa zacznie się po tym spotkaniu")
+    static let next = L("Your next break starts after this event ends", "Następna przerwa zacznie się po tym wydarzeniu")
 }
 
 struct Interval: Equatable, Sendable {
