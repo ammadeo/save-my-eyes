@@ -24,6 +24,9 @@ struct CalendarStatus: Equatable, Sendable {
     var access: CalendarAccess
     var meeting: Meeting?
     var syncedAt: Date?
+    /// Events ignored with "Ignore this event" that have not ended yet; settings list them so
+    /// one ignored by mistake can pause breaks again.
+    var ignored: [EventOccurrence] = []
 
     static let off = CalendarStatus(enabled: false, access: .notDetermined, meeting: nil, syncedAt: nil)
 
@@ -55,6 +58,9 @@ struct Pause: Equatable, Sendable {
     var label: L
     /// What happens to the next break.
     var next: L
+    /// The calendar event behind the pause, when there is one: the menu offers to ignore it
+    /// (`AppModel.ignoreEvent`).
+    var event: EventOccurrence? = nil
 }
 
 private enum T {
@@ -135,6 +141,10 @@ protocol CalendarServicing: PauseSource {
     func requestAccess() async -> CalendarAccess
     /// System Settings → Privacy & Security → Calendars.
     func openPrivacySettings()
+    /// Stop this one occurrence pausing breaks until it ends, across restarts.
+    func ignore(_ event: EventOccurrence)
+    /// Let an ignored occurrence pause breaks again.
+    func stopIgnoring(_ event: EventOccurrence)
 }
 
 // MARK: - Devices (camera or microphone in use)

@@ -10,6 +10,9 @@
 // macOS is asked for access only from `requestAccess()`, in answer to a click (the switch, or
 // "re-enable" in the warning). Nothing here asks at launch or on a timer: a switch that is on
 // without access shows as `CalendarStatus.needsAccess` and the views warn about it.
+//
+// Events the user ignored (`IgnoredEvents`) are kept in the cache and left out when deciding
+// the pause, so ignoring one or taking that back applies at once, without a re-read.
 
 import AppKit
 import EventKit
@@ -30,6 +33,8 @@ final class CalendarService: CalendarServicing {
     var onPauseChanged: (() -> Void)?
 
     private var busy: [Busy] = []
+    private var ignored: [EventOccurrence]
+    private let ignoredURL: URL
     private var fetchedAt: Date?
     private var store = EKEventStore()
     private var timer: Timer?
@@ -39,13 +44,29 @@ final class CalendarService: CalendarServicing {
 
     private var grace: TimeInterval { TimeInterval(graceSecs) }
 
+    init(ignoredURL: URL = IgnoredEvents.defaultURL) {
+        self.ignoredURL = ignoredURL
+        ignored = IgnoredEvents.load(from: ignoredURL)
+    }
+
     var status: CalendarStatus {
-        CalendarStatus(enabled: enabled, access: Self.access(), meeting: meetingNow(Date()), syncedAt: fetchedAt)
+        CalendarStatus(enabled: enabled, access: Self.access(), meeting: meetingNow(Date()), syncedAt: fetchedAt, ignored: ignored)
     }
 
     /// A meeting going on holds breaks until it ends, then the pause after a meeting follows.
     func pause(now: Date) -> Pause? {
         freshBusy(now).flatMap { CalendarRules.pause(busy: $0, now: now, grace: grace) }
+    }
+
+    func ignore(_ event: EventOccurrence) {
+        guard !ignored.contains(event) else { return }
+        Log.info("calendar", "ignoring \"\(event.title)\" until \(Self.iso(event.end))")
+        setIgnored(ignored + [event])
+    }
+
+    func stopIgnoring(_ event: EventOccurrence) {
+        Log.info("calendar", "no longer ignoring \"\(event.title)\"")
+        setIgnored(ignored.filter { $0 != event })
     }
 
     /// Re-read busy events into the cache (cleared when disabled or unreadable) and publish
@@ -72,6 +93,9 @@ final class CalendarService: CalendarServicing {
             case let access:
                 Log.warn("calendar", "no calendar access (\(access.rawValue)), breaks are not held")
             }
+            #if DEBUG
+            if let dev = Self.devMeeting { fetched = (fetched ?? []) + [dev] }
+            #endif
         }
         if let fetched {
             Log.info("calendar", "\(fetched.count) busy event(s) around now")
@@ -86,6 +110,8 @@ final class CalendarService: CalendarServicing {
             busy = []
             fetchedAt = nil
         }
+        let kept = CalendarRules.stillIgnored(ignored, busy: busy, now: Date())
+        if kept != ignored { setIgnored(kept, notify: false) }
         onStatusChanged?(status)
         onPauseChanged?()
     }
@@ -134,10 +160,23 @@ final class CalendarService: CalendarServicing {
 
     // MARK: Internals
 
-    /// The cached busy events, when the feature is on and the cache is fresh.
+    /// The cached busy events that are not ignored, when the feature is on and the cache is fresh.
     private func freshBusy(_ now: Date) -> [Busy]? {
         guard enabled, let at = fetchedAt, now.timeIntervalSince(at) <= Self.staleAfter else { return nil }
-        return busy
+        return CalendarRules.notIgnored(busy, ignored: ignored)
+    }
+
+    /// Remember the new list (a failed write is logged: it then lasts until the app quits).
+    private func setIgnored(_ next: [EventOccurrence], notify: Bool = true) {
+        ignored = next
+        do {
+            try IgnoredEvents.save(next, to: ignoredURL)
+        } catch {
+            Log.error("calendar", "saving \(ignoredURL.path): \(error)")
+        }
+        guard notify else { return }
+        onStatusChanged?(status)
+        onPauseChanged?()
     }
 
     /// The meeting going on at `now` per a fresh cache, if the feature is on.
@@ -170,6 +209,19 @@ final class CalendarService: CalendarServicing {
     private static func iso(_ date: Date) -> String {
         date.formatted(.iso8601)
     }
+
+    #if DEBUG
+    /// Dev aid `SME_DEV_MEETING=<minutes>`: a busy event that started a minute before launch
+    /// and lasts that many minutes, read along with the calendar while the switch is on (even
+    /// without calendar access), to see the paused state and "Ignore this event".
+    private static let devMeeting: Busy? = {
+        guard let raw = ProcessInfo.processInfo.environment["SME_DEV_MEETING"], let minutes = Double(raw), minutes > 0 else { return nil }
+        let start = Date().addingTimeInterval(-60)
+        let meeting = Busy(interval: Interval(start: start, end: start.addingTimeInterval(minutes * 60)), title: "Holiday", id: "sme-dev-meeting")
+        Log.info("startup", "dev meeting \"Holiday\" for \(raw) min")
+        return meeting
+    }()
+    #endif
 }
 
 /// Reads events off the main actor. EKEventStore is not annotated Sendable, but fetching
@@ -189,7 +241,8 @@ private struct StoreReader: @unchecked Sendable {
                 allDay: e.isAllDay,
                 free: e.availability == .free,
                 canceled: e.status == .canceled,
-                declined: declined
+                declined: declined,
+                id: e.eventIdentifier ?? ""
             )
         }
     }

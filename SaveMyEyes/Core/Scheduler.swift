@@ -177,6 +177,18 @@ final class Scheduler {
         fire(generation: generation, hold: true)
     }
 
+    /// A pause source's answer changed (an event ignored or deleted, a device turned off). A
+    /// break held for longer than the pause now lasts is asked again: it fires now if nothing
+    /// holds it any more, or waits for the shorter pause. A longer pause needs nothing here, the
+    /// hold asks again when it runs out.
+    func pauseChanged() {
+        guard phase == .idle, heldForMeeting, let at = scheduledAt else { return }
+        let now = Date()
+        guard (pauseSource?.pause(now: now)?.holdsUntil ?? now) < at else { return }
+        Log.info("scheduler", "pause shortened, asking about the held break again")
+        fire(generation: generation, hold: true)
+    }
+
     /// A break window went away. If the app did not close it itself (the phase still says
     /// it should be open), the user dismissed it: closing the before-break card skips this
     /// break, closing the break cover ends it. Both schedule the next one.
