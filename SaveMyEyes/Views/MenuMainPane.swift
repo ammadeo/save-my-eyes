@@ -11,6 +11,10 @@ private enum T {
     static let heldForMeeting = L("Moved to after your meeting", "Przesunięta na czas po spotkaniu")
     static let paused = L("Breaks are paused", "Przerwy wstrzymane")
     static let pausedUntil = L("until {time}", "do {time}")
+    static let ignoreEvent = L("Ignore this event", "Ignoruj to wydarzenie")
+    static let ignoreEventHint = L(
+        "Breaks come back now, until this event ends. Other events with the same name still pause them",
+        "Przerwy wrócą od razu, aż do końca tego wydarzenia. Inne wydarzenia o tej nazwie nadal je wstrzymają")
     static let startLongBreak = L("Start a long break now", "Rozpocznij teraz długą przerwę")
     static let stopProtection = L("Stop protection", "Wstrzymaj ochronę")
     static let settings = L("Settings", "Ustawienia")
@@ -66,7 +70,7 @@ struct MenuMainPane: View {
 
     @ViewBuilder private func status(now: Date) -> some View {
         if let pause = model.pause(now: now) {
-            pausedStatus(pause)
+            pausedStatus(pause, now: now)
         } else {
             let state = model.breakState
             breakStatus(state: state, isBreakNow: state.isBreakNow(now), now: now)
@@ -98,10 +102,23 @@ struct MenuMainPane: View {
         .statusPadding()
     }
 
-    /// Breaks are on hold: what for (and until when, if known), then what happens next. The
-    /// same for every `PauseSource`; no countdown, since a pause with no known end keeps
-    /// re-arming the break a few seconds ahead.
-    private func pausedStatus(_ pause: Pause) -> some View {
+    /// Breaks are on hold: what for (and until when, if known), then what happens next, and
+    /// "Ignore this event" when a calendar event holds them. The same for every `PauseSource`;
+    /// no countdown, since a pause with no known end keeps re-arming the break a few seconds ahead.
+    private func pausedStatus(_ pause: Pause, now: Date) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            pauseDescription(pause, now: now)
+            if let event = pause.event {
+                Button(model.t(T.ignoreEvent)) { model.ignoreEvent(event) }
+                    .glassButton(.quiet)
+                    .accessibilityHint(model.t(T.ignoreEventHint))
+                    .padding(.top, 10)
+            }
+        }
+        .statusPadding()
+    }
+
+    private func pauseDescription(_ pause: Pause, now: Date) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
                 Image(systemName: pause.symbol)
@@ -111,7 +128,10 @@ struct MenuMainPane: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
                 if let endsAt = pause.endsAt {
-                    let time = endsAt.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(model.lang.locale))
+                    // A pause that ends on another day (a holiday) says which day.
+                    let style = Calendar.current.isDate(endsAt, inSameDayAs: now)
+                        ? Date.FormatStyle(date: .omitted, time: .shortened) : .dateTime.day().month(.abbreviated).hour().minute()
+                    let time = endsAt.formatted(style.locale(model.lang.locale))
                     Text("· \(model.t(T.pausedUntil).replacingOccurrences(of: "{time}", with: time))")
                         .fixedSize()
                 }
@@ -128,7 +148,6 @@ struct MenuMainPane: View {
                 .padding(.top, 4)
         }
         .accessibilityElement(children: .combine)
-        .statusPadding()
     }
 }
 

@@ -13,6 +13,9 @@ private enum T {
         "Save My Eyes wie tylko, że używa ich jakaś aplikacja: nie może niczego zobaczyć, usłyszeć ani nagrać.")
     static let grace = L("Resume breaks after a meeting ends", "Wznów przerwy po zakończeniu spotkania")
     static let graceZero = L("Immediately", "Od razu")
+    static let ignoredUntil = L("Ignored until {time}", "Ignorowane do {time}")
+    static let stopIgnoring = L("Stop ignoring", "Przestań ignorować")
+    static let stopIgnoringHint = L("This event pauses breaks again", "To wydarzenie znów wstrzyma przerwy")
     static let hint = L(
         "Uses events from the Calendar app. All-day, declined and free events don't count. For Google Calendar, add your Google account in System Settings › Internet Accounts.",
         "Korzysta z wydarzeń w aplikacji Kalendarz. Nie liczą się wydarzenia całodniowe, odrzucone i oznaczone jako wolne. Aby korzystać z Kalendarza Google, dodaj konto Google w Ustawieniach systemowych › Konta internetowe.")
@@ -110,8 +113,9 @@ struct MenuSettingsPane: View {
     }
 }
 
-/// Meetings: the calendar switch (small print saying which events count, and the access
-/// warning under it when the switch is on but the calendar cannot be read), the camera or
+/// Meetings: the calendar switch (small print saying which events count, the access
+/// warning under it when the switch is on but the calendar cannot be read, and the events
+/// ignored with "Ignore this event" with a way to take that back), the camera or
 /// microphone switch (small print saying what the app can and cannot know), then the pause
 /// after a meeting, which applies to both. The switches apply at once (ticking the calendar one is what shows the macOS
 /// permission prompt; the devices one needs no permission), the grace slider goes with the draft.
@@ -134,6 +138,12 @@ private struct CalendarSection: View {
                     GroupDivider()
                     MenuCalendarAccessWarning(model: model, disabled: busy)
                 }
+                if enabled {
+                    ForEach(Array(model.calendarStatus.ignored.enumerated()), id: \.offset) { _, event in
+                        GroupDivider()
+                        ignoredRow(event)
+                    }
+                }
                 GroupDivider()
                 SwitchRow(label: model.t(T.devices), detail: model.t(T.devicesDetail),
                           isOn: Binding(get: { model.settings.devices.enabled },
@@ -145,6 +155,25 @@ private struct CalendarSection: View {
         }
         // Reads access only (never prompts), so a grant given in System Settings shows here.
         .task { await model.refreshCalendar() }
+    }
+
+    private func ignoredRow(_ event: EventOccurrence) -> some View {
+        let until = event.end.formatted(.dateTime.day().month(.abbreviated).hour().minute().locale(model.lang.locale))
+        return GlassRow {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(model.t(event.label))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Text(model.t(T.ignoredUntil).replacingOccurrences(of: "{time}", with: until))
+                    .font(.smeFootnote)
+                    .foregroundStyle(Theme.labelSecondary)
+            }
+            .accessibilityElement(children: .combine)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button(model.t(T.stopIgnoring)) { model.stopIgnoringEvent(event) }
+                .glassButton(.quiet)
+                .accessibilityHint(model.t(T.stopIgnoringHint))
+        }
     }
 
     private func apply(_ on: Bool) {

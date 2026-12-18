@@ -80,7 +80,10 @@ final class AppModel {
 
         scheduler.settings = { [unowned self] in self.settings }
         scheduler.pauseSource = pauses
-        pauses.onPauseChanged = { [unowned self] in self.pauseChanges &+= 1 }
+        pauses.onPauseChanged = { [unowned self] in
+            self.pauseChanges &+= 1
+            self.scheduler.pauseChanged()
+        }
         scheduler.onStateChanged = { [unowned self] state in
             if state.phase != .active { self.breakEnded = false }
             self.breakState = state
@@ -222,6 +225,17 @@ final class AppModel {
         await calendar.refresh()
         calendarStatus = calendar.status
         return calendarStatus
+    }
+
+    /// "Ignore this event" in the menu: this one occurrence stops pausing breaks until it ends
+    /// (others with the same title still pause them), and a break it was holding comes now.
+    func ignoreEvent(_ event: EventOccurrence) {
+        calendar.ignore(event)
+    }
+
+    /// Settings: an event ignored by mistake pauses breaks again.
+    func stopIgnoringEvent(_ event: EventOccurrence) {
+        calendar.stopIgnoring(event)
     }
 
     func openCalendarPrivacy() {

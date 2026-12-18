@@ -123,10 +123,10 @@ final class PauseSourcesTests: XCTestCase {
 
     // MARK: Model wiring
 
-    private func makeModel(_ settings: Settings, devices: FakeDevices) throws -> AppModel {
+    private func makeModel(_ settings: Settings, devices: FakeDevices, calendar: FakeCalendar = FakeCalendar()) throws -> AppModel {
         let url = dir.appendingPathComponent("settings.json")
         try settings.save(to: url)
-        return AppModel(settingsURL: url, calendar: FakeCalendar(), devices: devices)
+        return AppModel(settingsURL: url, calendar: calendar, devices: devices)
     }
 
     func testModelConfiguresCallDetectionFromSettings() throws {
@@ -265,6 +265,48 @@ final class PauseSourcesTests: XCTestCase {
         try? await Task.sleep(for: .milliseconds(1500))
         XCTAssertEqual(model.breakState.phase, .idle)
         XCTAssertTrue(model.breakState.heldForMeeting)
+        model.setNextBreak(NextBreakOptions(inSecs: 3600))
+    }
+
+    // MARK: Ignoring a calendar event
+
+    /// "Ignore this event": the pause it gave goes away at once, and the break it was holding
+    /// comes now instead of when the event ends (weeks later, for a holiday).
+    func testIgnoringTheEventReleasesTheBreakItHeld() async throws {
+        let calendar = FakeCalendar()
+        let start = Date().addingTimeInterval(-3600)
+        let holiday = Busy(interval: Interval(start: start, end: start.addingTimeInterval(21 * 86400)), title: "Holiday", id: "h1")
+        calendar.busy = [holiday]
+        let model = try makeModel(Settings(lang: .en), devices: FakeDevices(), calendar: calendar)
+        model.setNextBreak(NextBreakOptions(inSecs: 1))
+        try? await Task.sleep(for: .milliseconds(1500))
+        XCTAssertTrue(model.breakState.heldForMeeting)
+        let event = try XCTUnwrap(model.pause(now: Date())?.event)
+        XCTAssertEqual(event, EventOccurrence(holiday))
+
+        model.ignoreEvent(event)
+        XCTAssertNil(calendar.pause(now: Date()), "nothing pauses breaks any more")
+        XCTAssertEqual(model.breakState.phase, .before, "the held break comes now")
+        XCTAssertFalse(model.breakState.heldForMeeting)
+
+        model.setNextBreak(NextBreakOptions(inSecs: 3600))
+        model.stopIgnoringEvent(event)
+        XCTAssertEqual(model.pause(now: Date())?.event, event, "pauses breaks again")
+        model.setNextBreak(NextBreakOptions(inSecs: 3600))
+    }
+
+    /// A pause that gets longer needs nothing: the held break asks again when the old one ends.
+    func testALongerPauseLeavesTheHeldBreakAlone() async throws {
+        let calendar = FakeCalendar()
+        let now = Date()
+        calendar.busy = [Busy(interval: Interval(start: now.addingTimeInterval(-60), end: now.addingTimeInterval(600)), title: "Sync")]
+        let model = try makeModel(Settings(lang: .en), devices: FakeDevices(), calendar: calendar)
+        model.setNextBreak(NextBreakOptions(inSecs: 1))
+        try? await Task.sleep(for: .milliseconds(1500))
+        let heldUntil = try XCTUnwrap(model.breakState.scheduledAt)
+        calendar.busy.append(Busy(interval: Interval(start: now, end: now.addingTimeInterval(1200)), title: "Overrun"))
+        XCTAssertEqual(model.breakState.scheduledAt, heldUntil)
+        XCTAssertEqual(model.breakState.phase, .idle)
         model.setNextBreak(NextBreakOptions(inSecs: 3600))
     }
 }
