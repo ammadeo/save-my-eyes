@@ -123,10 +123,10 @@ final class PauseSourcesTests: XCTestCase {
 
     // MARK: Model wiring
 
-    private func makeModel(_ settings: Settings, devices: FakeDevices, calendar: FakeCalendar = FakeCalendar()) throws -> AppModel {
+    private func makeModel(_ settings: Settings, devices: FakeDevices, calendar: FakeCalendar? = nil) throws -> AppModel {
         let url = dir.appendingPathComponent("settings.json")
         try settings.save(to: url)
-        return AppModel(settingsURL: url, calendar: calendar, devices: devices)
+        return AppModel(settingsURL: url, calendar: calendar ?? FakeCalendar(), devices: devices)
     }
 
     func testModelConfiguresCallDetectionFromSettings() throws {
