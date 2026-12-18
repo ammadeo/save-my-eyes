@@ -96,12 +96,13 @@ enum CalendarRules {
     /// not pause breaks, and no pause after a meeting follows it either.
     static func notIgnored(_ busy: [Busy], ignored: [EventOccurrence]) -> [Busy] {
         guard !ignored.isEmpty else { return busy }
-        return busy.filter { b in !ignored.contains { $0.matches(b) } }
+        let matched = ignored.flatMap { $0.occurrences(in: busy) }
+        return busy.filter { !matched.contains($0) }
     }
 
     /// The ignored occurrences worth remembering at `now`: those not over yet, and those the
     /// calendar shows still going (moved to end later).
     static func stillIgnored(_ ignored: [EventOccurrence], busy: [Busy], now: Date) -> [EventOccurrence] {
-        ignored.filter { i in i.end > now || busy.contains { i.matches($0) && $0.interval.end > now } }
+        ignored.filter { i in i.end > now || i.occurrences(in: busy).contains { $0.interval.end > now } }
     }
 }

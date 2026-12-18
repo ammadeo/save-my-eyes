@@ -145,6 +145,8 @@ final class CalendarRulesTests: XCTestCase {
     func testANewIdentifierStillMatchesByTitleAndTime() {
         let ignored = [EventOccurrence(busy(-60, 60, "Holiday", id: "old"))]
         XCTAssertEqual(CalendarRules.notIgnored([busy(-60, 60, "Holiday", id: "new")], ignored: ignored), [])
+        XCTAssertEqual(CalendarRules.notIgnored([busy(-60, 60, "Holiday", id: "new"), busy(-60, 60, "Holiday", id: "old")], ignored: ignored).map(\.id),
+                       ["new"], "while the remembered identifier is there, only it matches")
         let noID = [EventOccurrence(busy(-60, 60, "Holiday", id: ""))]
         XCTAssertEqual(CalendarRules.notIgnored([busy(-60, 60, "Other", id: "")], ignored: noID).count, 1)
     }

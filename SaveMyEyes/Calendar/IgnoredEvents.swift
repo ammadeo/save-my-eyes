@@ -36,12 +36,15 @@ struct EventOccurrence: Codable, Equatable, Sendable {
         return trimmed.isEmpty ? T.untitled : L(verbatim: trimmed)
     }
 
-    /// The same occurrence: the same start, and the same identifier (an event moved to end
-    /// later stays ignored) or, when an account hands out a new identifier on sync, the same
-    /// title and end.
-    func matches(_ busy: Busy) -> Bool {
-        guard busy.interval.start == start else { return false }
-        return (!id.isEmpty && busy.id == id) || (busy.title == title && busy.interval.end == end)
+    /// Its occurrence among `busy`: the event with the same start and identifier (one moved
+    /// to end later stays ignored). Only when no event carries the identifier any more (an
+    /// account handed out a new one on sync) does the same title, start and end do, so another
+    /// event with the same title and time is never taken for it.
+    func occurrences(in busy: [Busy]) -> [Busy] {
+        if !id.isEmpty, busy.contains(where: { $0.id == id }) {
+            return busy.filter { $0.id == id && $0.interval.start == start }
+        }
+        return busy.filter { $0.interval.start == start && $0.title == title && $0.interval.end == end }
     }
 }
 
