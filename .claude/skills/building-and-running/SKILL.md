@@ -38,7 +38,6 @@ SME_DEV_EVERY_SECS=8 SME_DEV_OPEN_MENU=1 make run
 | `SME_DEV_CARD=long` | A long break is due at startup, so the before-break card opens at once |
 | `SME_DEV_CARD=waiting` | As `long`, and the card presses Wait by itself after a second |
 | `SME_DEV_CARD=tour` | As `waiting`, then every waiting message, one waiting minute every 3 s |
-| `SME_DEV_WAIT_SECS=20` | The card glows after 20 s of waiting and counts down again after 200 s (instead of 1 and 10 minutes) |
 | `SME_DEV_AUTOSTART=1` | Lets a debug build register itself as a login item (release builds always do) |
 
 ### Adding a dev aid

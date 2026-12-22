@@ -2,8 +2,7 @@ import AppKit
 import XCTest
 @testable import SaveMyEyes
 
-/// The before-break card's real windows: where the card opens, and that the glow's window
-/// is exactly around it for as long as it glows.
+/// The before-break card's real window: where it opens, and how presses and drags move it.
 @MainActor
 final class BeforeBreakPanelTests: XCTestCase {
     private func makePanel() -> BeforeBreakPanel {
@@ -29,39 +28,6 @@ final class BeforeBreakPanelTests: XCTestCase {
         XCTAssertGreaterThan(panel.frame.height, 40)
         XCTAssertEqual(panel.frame.maxX, area.maxX - BeforeBreakPanel.margin, accuracy: 0.5)
         XCTAssertEqual(panel.frame.maxY, area.maxY - BeforeBreakPanel.margin, accuracy: 0.5)
-    }
-
-    func testGlowWindowIsExactlyAroundTheCardWhileItGlows() throws {
-        guard let screen = NSScreen.main else { throw XCTSkip("no display") }
-        let panel = makePanel()
-        defer { panel.close() }
-        panel.show(on: screen)
-        settle()
-        XCTAssertFalse(panel.glowIsOnScreen)
-
-        panel.chrome.setGlowing(true)
-        settle()
-        let margin = BeforeBreakPanel.glowMargin
-        XCTAssertTrue(panel.glowIsOnScreen)
-        XCTAssertEqual(panel.glowFrame, panel.frame.insetBy(dx: -margin, dy: -margin))
-
-        panel.chrome.setGlowing(false)
-        XCTAssertFalse(panel.glowIsOnScreen)
-    }
-
-    func testGlowWindowFollowsTheCardToAnotherSpot() throws {
-        guard let screen = NSScreen.main else { throw XCTSkip("no display") }
-        let panel = makePanel()
-        defer { panel.close() }
-        panel.show(on: screen)
-        settle()
-        // Somewhere in the middle of the screen, as after a drag, then the glow comes on.
-        let area = screen.visibleFrame
-        panel.setFrameOrigin(NSPoint(x: area.midX - 180, y: area.midY))
-        panel.chrome.setGlowing(true)
-        settle()
-        let margin = BeforeBreakPanel.glowMargin
-        XCTAssertEqual(panel.glowFrame, panel.frame.insetBy(dx: -margin, dy: -margin))
     }
 
     func testAPressOnAButtonNeverMovesTheCard() throws {
