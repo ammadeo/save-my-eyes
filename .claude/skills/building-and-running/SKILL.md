@@ -33,6 +33,7 @@ SME_DEV_EVERY_SECS=8 SME_DEV_OPEN_MENU=1 make run
 | `SME_DEV_EVERY_SECS=8` | Every break delay becomes 8 seconds, so the first break fires after 8 s |
 | `SME_DEV_OPEN_MENU=1` | Opens the menu at startup; `settings` or `stop-protection` opens that pane |
 | `SME_DEV_MICROPHONE=20` | The microphone reads as in use for the first 20 s (paused state, pause bars in the menu-bar icon). Needs "Pause breaks while camera or microphone is on" switched on |
+| `SME_DEV_MEETING=30` | A calendar event "Holiday" started a minute before launch and lasts 30 min (paused state with "Ignore this event"). Needs "Pause breaks during calendar events" switched on; works without calendar access. Each launch makes a new one, so one ignored before shows again |
 | `SME_DEV_SUN=up` | The sun reads as up (`down` for down), for the day or night break ideas |
 | `SME_DEV_CARD=long` | A long break is due at startup, so the before-break card opens at once |
 | `SME_DEV_CARD=waiting` | As `long`, and the card presses Wait by itself after a second |

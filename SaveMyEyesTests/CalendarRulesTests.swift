@@ -107,4 +107,82 @@ final class CalendarRulesTests: XCTestCase {
         XCTAssertNil(CalendarRules.pause(busy: events, now: at(31), grace: grace), "over once the pause has run")
         XCTAssertNil(CalendarRules.pause(busy: [], now: at(0), grace: grace))
     }
+
+    // MARK: Ignored events
+
+    private func busy(_ start: Double, _ end: Double, _ title: String, id: String) -> Busy {
+        Busy(interval: iv(start, end), title: title, id: id)
+    }
+
+    func testThePauseOffersItsEventToIgnore() throws {
+        let holiday = busy(-60, 60, "Holiday", id: "h1")
+        let pause = try XCTUnwrap(CalendarRules.pause(busy: [holiday, busy(30, 90, "Later", id: "l1")], now: at(0), grace: grace))
+        XCTAssertEqual(pause.event, EventOccurrence(holiday), "the event that started the block")
+        XCTAssertNil(Pause.afterMeeting(endedAt: at(0), grace: grace, now: at(0.5))?.event, "nothing to ignore after a meeting")
+    }
+
+    func testIgnoringStopsOnlyThatOccurrence() {
+        let holiday = busy(-60, 60, "Holiday", id: "h1")
+        let ignored = [EventOccurrence(holiday)]
+        let sameTitle = busy(-60, 60, "Holiday", id: "h2")
+        let nextOccurrence = busy(1380, 1500, "Holiday", id: "h1")
+        XCTAssertEqual(CalendarRules.notIgnored([holiday, sameTitle, nextOccurrence], ignored: ignored), [sameTitle, nextOccurrence])
+        XCTAssertNil(CalendarRules.pause(busy: CalendarRules.notIgnored([holiday], ignored: ignored), now: at(0), grace: grace),
+                     "no pause during it")
+        XCTAssertNil(CalendarRules.pause(busy: CalendarRules.notIgnored([holiday], ignored: ignored), now: at(60.5), grace: grace),
+                     "and no pause after it")
+    }
+
+    func testAnIgnoredEventMovedToEndLaterStaysIgnored() {
+        let ignored = [EventOccurrence(busy(-60, 60, "Holiday", id: "h1"))]
+        let longer = busy(-60, 120, "Holiday (extended)", id: "h1")
+        XCTAssertEqual(CalendarRules.notIgnored([longer], ignored: ignored), [])
+        XCTAssertEqual(CalendarRules.stillIgnored(ignored, busy: [longer], now: at(90)), ignored, "kept while it runs on")
+        XCTAssertEqual(CalendarRules.notIgnored([busy(-30, 60, "Holiday", id: "h1")], ignored: ignored).count, 1,
+                       "moved to start at another time: a different occurrence")
+    }
+
+    func testANewIdentifierStillMatchesByTitleAndTime() {
+        let ignored = [EventOccurrence(busy(-60, 60, "Holiday", id: "old"))]
+        XCTAssertEqual(CalendarRules.notIgnored([busy(-60, 60, "Holiday", id: "new")], ignored: ignored), [])
+        XCTAssertEqual(CalendarRules.notIgnored([busy(-60, 60, "Holiday", id: "new"), busy(-60, 60, "Holiday", id: "old")], ignored: ignored).map(\.id),
+                       ["new"], "while the remembered identifier is there, only it matches")
+        let noID = [EventOccurrence(busy(-60, 60, "Holiday", id: ""))]
+        XCTAssertEqual(CalendarRules.notIgnored([busy(-60, 60, "Other", id: "")], ignored: noID).count, 1)
+    }
+
+    func testIgnoredEventsAreForgottenOnceOver() {
+        let ignored = [EventOccurrence(busy(-60, 60, "Holiday", id: "h1")), EventOccurrence(busy(-60, -10, "Done", id: "d1"))]
+        XCTAssertEqual(CalendarRules.stillIgnored(ignored, busy: [], now: at(0)), [ignored[0]])
+        XCTAssertEqual(CalendarRules.stillIgnored(ignored, busy: [], now: at(60)), [])
+    }
+}
+
+/// The ignored events file: kept across restarts, and a broken file ignores nothing.
+final class IgnoredEventsTests: XCTestCase {
+    private var url: URL!
+
+    override func setUp() {
+        url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("sme-ignored-\(UUID().uuidString)")
+            .appendingPathComponent("ignored-events.json")
+    }
+
+    override func tearDown() {
+        try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
+    }
+
+    func testSavedAndLoadedExactly() throws {
+        let start = Date(timeIntervalSince1970: 1_800_000_000.25)
+        let events = [EventOccurrence(id: "h1", title: "Holiday", start: start, end: start.addingTimeInterval(21 * 86400))]
+        try IgnoredEvents.save(events, to: url)
+        XCTAssertEqual(IgnoredEvents.load(from: url), events)
+    }
+
+    func testMissingOrBrokenMeansNoneIgnored() throws {
+        XCTAssertEqual(IgnoredEvents.load(from: url), [])
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("not json".utf8).write(to: url)
+        XCTAssertEqual(IgnoredEvents.load(from: url), [])
+    }
 }
